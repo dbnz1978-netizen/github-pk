@@ -4,3 +4,5 @@ export * from "./connection-store.js";
 export * from "./settings-store.js";
 export * from "./mirror-state-store.js";
 export * from "./sync-queue-store.js";
+
+export * from "./github-api-state-store.js";
