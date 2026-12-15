@@ -1,18 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, lstat, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ConnectionRecord } from "@github-pk/shared";
+import type { ConnectionDraft, ConnectionRecord } from "@github-pk/shared";
 import { GitHubClient } from "@github-pk/providers";
 import { ConnectionStore, PortableTokenStore } from "@github-pk/storage";
-
-export interface ConnectionDraft {
-  name: string;
-  description?: string;
-  owner: string;
-  repository: string;
-  localPath: string;
-  token: string;
-}
 
 export interface ConnectionValidation {
   account: { login: string; id: number };
@@ -53,6 +44,10 @@ export class ConnectionService {
     }
     if (!remote.default_branch) throw new Error("У репозитория не обнаружена основная ветка.");
 
+    const linkInfo = await lstat(localPath).catch(() => null);
+    if (!linkInfo || linkInfo.isSymbolicLink()) {
+      throw new Error("Выбранная локальная папка отсутствует либо является символической ссылкой.");
+    }
     const folderInfo = await stat(localPath).catch(() => null);
     if (!folderInfo?.isDirectory()) throw new Error("Выбранная локальная папка отсутствует или недоступна.");
     await access(localPath, constants.R_OK | constants.W_OK);
