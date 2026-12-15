@@ -106,8 +106,34 @@ function registerIpc(): void {
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
+  ipcMain.handle("connections:count-folder-files", (_event, folderPath: unknown) =>
+    countFolderFiles(requireString(folderPath, "folderPath"))
+  );
 }
 
+
+
+async function countFolderFiles(folderPath: string): Promise<number | null> {
+  const rootInfo = await fs.lstat(folderPath).catch(() => null);
+  if (!rootInfo?.isDirectory() || rootInfo.isSymbolicLink()) return null;
+  const pending = [folderPath];
+  let count = 0;
+  try {
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      const directory = await fs.opendir(current);
+      for await (const entry of directory) {
+        if (entry.isSymbolicLink()) continue;
+        const child = path.join(current, entry.name);
+        if (entry.isDirectory()) pending.push(child);
+        else if (entry.isFile()) count++;
+      }
+    }
+    return count;
+  } catch {
+    return null;
+  }
+}
 
 function openConnectionForm(connectionId?: string): void {
   if (connectionFormWindow && !connectionFormWindow.isDestroyed()) {
