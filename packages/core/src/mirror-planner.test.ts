@@ -11,6 +11,15 @@ const snapshot = (side: "local" | "remote", files: SnapshotFile[], complete = tr
 });
 
 describe("mirror planner", () => {
+  it("builds a baseline with independent local and remote fingerprints", async () => {
+    const { buildMirrorBaseline } = await import("./mirror-baseline.js");
+    const localFile = file("local.txt", 10, "local-hash");
+    const remoteFile = { ...file("remote.txt", 11, "remote-hash"), gitObjectSha: "git-sha" };
+    const baseline = buildMirrorBaseline(snapshot("local", [localFile]), snapshot("remote", [remoteFile]));
+    expect(baseline.get("local.txt")?.local?.contentHash).toBe("local-hash");
+    expect(baseline.get("remote.txt")?.remote?.gitObjectSha).toBe("git-sha");
+  });
+
   it("refuses incomplete snapshots before any deletion can be planned", () => {
     expect(() => buildIncrementalMirrorPlan(
       snapshot("local", [], false), snapshot("remote", [file("gone.txt")]),
