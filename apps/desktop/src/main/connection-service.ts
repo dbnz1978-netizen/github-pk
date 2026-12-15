@@ -169,12 +169,13 @@ export class ConnectionService {
   async reorder(ids: string[]): Promise<void> {
     const existing = await this.connections.load();
     if (new Set(ids).size !== ids.length) throw new Error("Список порядка содержит повторяющиеся подключения.");
+    const ordered = [...existing].sort((a, b) => a.order - b.order);
     const selected = new Set(ids);
-    if (ids.some(id => !existing.some(item => item.id === id))) {
+    if (ids.some(id => !ordered.some(item => item.id === id))) {
       throw new Error("Список порядка содержит неизвестное подключение.");
     }
     let cursor = 0;
-    const reordered = existing.map(item => selected.has(item.id) ? existing.find(record => record.id === ids[cursor++])! : item);
+    const reordered = ordered.map(item => selected.has(item.id) ? ordered.find(record => record.id === ids[cursor++])! : item);
     await this.connections.save(reordered.map((item, index) => ({ ...item, order: index })));
   }
 

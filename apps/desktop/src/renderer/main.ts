@@ -58,8 +58,9 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
     const from = shownIds.indexOf(sourceId); const to = shownIds.indexOf(connection.id);
     if (from < 0 || to < 0) return;
     shownIds.splice(from, 1); shownIds.splice(to, 0, sourceId);
-    runAction(card.querySelector<HTMLButtonElement>(".drag-save") ?? makeButton("", "", () => {}),
-      () => window.githubPk.reorderConnections(shownIds).then(() => renderConnections()));
+    void window.githubPk.reorderConnections(shownIds)
+      .then(() => renderConnections())
+      .catch(error => window.alert(error instanceof Error ? error.message : "Не удалось изменить порядок карточек."));
   });
 
   const header = document.createElement("div");
@@ -114,17 +115,15 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
     notificationsLabel.append(notifications, document.createTextNode("Уведомления")); preferences.append(notificationsLabel);
 
     const actions = document.createElement("div"); actions.className = "connection-actions";
-    actions.append(
-      makeButton("Редактировать", "secondary-button", () => { void window.githubPk.openConnectionForm(connection.id); }),
-      makeButton(connection.hidden ? "Показать карточку" : "Скрыть карточку", "secondary-button", () => {
-        runAction(card, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { hidden: !connection.hidden }); await renderConnections(); });
-      }),
-      makeButton("Удалить", "secondary-button danger-button", () => {
+    const hide = makeButton(connection.hidden ? "Показать карточку" : "Скрыть карточку", "secondary-button", () => {
+      runAction(hide, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { hidden: !connection.hidden }); await renderConnections(); });
+    });
+    const edit = makeButton("Редактировать", "secondary-button", () => { void window.githubPk.openConnectionForm(connection.id); });
+    const remove = makeButton("Удалить", "secondary-button danger-button", () => {
         if (!window.confirm(`Удалить подключение «${connection.name}»? Локальная папка и репозиторий GitHub останутся без изменений.`)) return;
-        const button = actions.querySelector<HTMLButtonElement>(".danger-button")!;
-        runAction(button, async () => { await window.githubPk.removeConnection(connection.id); await renderConnections(); });
-      })
-    );
+        runAction(remove, async () => { await window.githubPk.removeConnection(connection.id); await renderConnections(); });
+      });
+    actions.append(edit, hide, remove);
     details.append(preferences, actions); card.append(details);
   }
   return card;
