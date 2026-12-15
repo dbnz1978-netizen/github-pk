@@ -82,7 +82,8 @@ export class GitHubApiDispatcher {
     url: string,
     operation: () => Promise<Response>,
     writeIntervalMs = this.writeIntervalMs,
-    sleep: (milliseconds: number) => Promise<void> = this.sleep
+    sleep: (milliseconds: number) => Promise<void> = this.sleep,
+    retryAttempt = 0
   ): Promise<Response> {
     await this.ready;
     const key = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
@@ -99,7 +100,7 @@ export class GitHubApiDispatcher {
       const resource = /\/search\//i.test(url) ? "search" : "core";
       const account = this.state[key];
       const budget = account?.resources[resource];
-      if (account?.secondaryBlockedUntil && account.secondaryBlockedUntil > Date.now()) {
+      if (retryAttempt === 0 && account?.secondaryBlockedUntil && account.secondaryBlockedUntil > Date.now()) {
         throw new GitHubApiBudgetBlockedError("GitHub secondary rate limit is active.", 429, {
           retryAfterSeconds: Math.ceil((account.secondaryBlockedUntil - Date.now()) / 1000)
         });
