@@ -174,7 +174,7 @@ export class GitHubApiDispatcher {
   private async persist(): Promise<void> {
     if (this.save) {
       const durable = Object.fromEntries(Object.entries(this.state).filter(([key, value]) =>
-        /^\\d+$/.test(key) && value.accountId > 0
+        /^\d+$/.test(key) && value.accountId > 0
       ));
       await this.save(structuredClone(durable));
     }
