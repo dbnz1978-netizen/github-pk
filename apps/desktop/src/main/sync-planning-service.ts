@@ -56,7 +56,19 @@ export class SyncPlanningService {
     const tree: GitHubTreeSnapshot = await client.getDefaultBranchTree(
       connection.owner, connection.repository, connection.branch
     );
-    const remoteResult = createRemoteSnapshot(tree.entries);
+    const remoteEntries = tree.entries.map(entry => {
+      if (entry.type === "tree") {
+        throw new Error("GitHub вернул запись каталога в списке файлов; удалённый снимок недостоверен.");
+      }
+      return {
+        path: entry.path,
+        sha: entry.sha,
+        size: entry.size,
+        mode: entry.mode,
+        type: entry.type
+      };
+    });
+    const remoteResult = createRemoteSnapshot(remoteEntries);
     if (!localResult.snapshot.complete || !remoteResult.snapshot.complete) {
       const issueCount = localResult.issues.length + remoteResult.issues.length;
       throw new Error(`Полный снимок получить не удалось. Планирование остановлено; проблемных объектов: ${issueCount}. Удаления не планируются.`);
