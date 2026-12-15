@@ -9,7 +9,14 @@ const api: DesktopApi = {
   addConnection: (draft: ConnectionDraft) => ipcRenderer.invoke("connections:add", draft),
   updateConnection: (id: string, changes: Partial<ConnectionDraft>) =>
     ipcRenderer.invoke("connections:update", id, changes),
-  removeConnection: (id: string) => ipcRenderer.invoke("connections:remove", id)
+  removeConnection: (id: string) => ipcRenderer.invoke("connections:remove", id),
+  openConnectionForm: (id?: string) => ipcRenderer.invoke("connections:open-form", id),
+  chooseLocalFolder: () => ipcRenderer.invoke("connections:choose-folder"),
+  onConnectionsChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("connections:changed", listener);
+    return () => ipcRenderer.removeListener("connections:changed", listener);
+  }
 };
 
 contextBridge.exposeInMainWorld("githubPk", api);
