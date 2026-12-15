@@ -1,5 +1,5 @@
 import "./styles.css";
-import type { AppSettings, DesktopApi } from "@github-pk/shared";
+import type { AppSettings, DesktopApi, DiagnosticsReport } from "@github-pk/shared";
 
 declare global { interface Window { githubPk: DesktopApi; } }
 
@@ -11,6 +11,10 @@ const tray = document.querySelector<HTMLInputElement>("#tray")!;
 const interval = document.querySelector<HTMLSelectElement>("#interval")!;
 const extensions = document.querySelector<HTMLTextAreaElement>("#extensions")!;
 const dndButton = document.querySelector<HTMLButtonElement>("#dnd")!;
+const runDiagnosticsButton = document.querySelector<HTMLButtonElement>("#run-diagnostics")!;
+const exportDiagnosticsButton = document.querySelector<HTMLButtonElement>("#export-diagnostics")!;
+const diagnosticsState = document.querySelector<HTMLElement>("#diagnostics-state")!;
+const diagnosticsReport = document.querySelector<HTMLElement>("#diagnostics-report")!;
 const error = document.querySelector<HTMLElement>("#settings-error")!;
 const saveButton = document.querySelector<HTMLButtonElement>("#save")!;
 let currentSettings: AppSettings | null = null;
@@ -20,6 +24,41 @@ function showError(message: string): void {
   error.hidden = false;
 }
 function clearError(): void { error.textContent = ""; error.hidden = true; }
+
+const diagnosticsLabels = {
+  success: "Успешно",
+  warning: "Предупреждение",
+  error: "Ошибка"
+} as const;
+
+function renderDiagnostics(report: DiagnosticsReport): void {
+  const summary = document.createElement("p");
+  summary.className = "diagnostics-summary";
+  summary.textContent = `Успешно: ${report.summary.success} · Предупреждений: ${report.summary.warning} · Ошибок: ${report.summary.error}`;
+  const items = report.checks.map(check => {
+    const element = document.createElement("article");
+    element.className = `diagnostic-check ${check.status}`;
+    const header = document.createElement("h3");
+    const title = document.createElement("span");
+    title.textContent = check.title;
+    const status = document.createElement("span");
+    status.className = `diagnostic-status ${check.status}`;
+    status.textContent = diagnosticsLabels[check.status];
+    header.append(title, status);
+    const message = document.createElement("p");
+    message.textContent = check.message;
+    element.append(header, message);
+    if (check.recommendation) {
+      const recommendation = document.createElement("p");
+      recommendation.textContent = `Рекомендация: ${check.recommendation}`;
+      element.append(recommendation);
+    }
+    return element;
+  });
+  diagnosticsReport.replaceChildren(summary, ...items);
+  diagnosticsReport.hidden = false;
+  exportDiagnosticsButton.disabled = false;
+}
 
 function render(settings: AppSettings): void {
   currentSettings = { ...settings, excludedExtensions: [...settings.excludedExtensions] };
@@ -57,6 +96,42 @@ document.querySelector<HTMLButtonElement>("#open-logs-folder")?.addEventListener
     await window.githubPk.openLogsFolder();
   } catch (reason) {
     showError(reason instanceof Error ? reason.message : "Не удалось открыть папку журналов.");
+  }
+});
+runDiagnosticsButton.addEventListener("click", async () => {
+  clearError();
+  const originalLabel = runDiagnosticsButton.textContent ?? "Проверить работу приложения";
+  runDiagnosticsButton.disabled = true;
+  runDiagnosticsButton.textContent = "Проверка…";
+  exportDiagnosticsButton.disabled = true;
+  diagnosticsReport.hidden = true;
+  diagnosticsState.hidden = false;
+  diagnosticsState.textContent = "Выполняется проверка работы приложения…";
+  try {
+    const report = await window.githubPk.runDiagnostics();
+    renderDiagnostics(report);
+    diagnosticsState.hidden = true;
+  } catch (reason) {
+    showError(reason instanceof Error ? reason.message : "Не удалось выполнить проверку приложения.");
+    diagnosticsState.hidden = true;
+  } finally {
+    runDiagnosticsButton.disabled = false;
+    runDiagnosticsButton.textContent = originalLabel;
+  }
+});
+exportDiagnosticsButton.addEventListener("click", async () => {
+  clearError();
+  exportDiagnosticsButton.disabled = true;
+  diagnosticsState.hidden = false;
+  diagnosticsState.textContent = "Сохранение диагностического отчёта…";
+  try {
+    const saved = await window.githubPk.exportDiagnostics();
+    diagnosticsState.textContent = saved ? "Диагностический отчёт сохранён." : "Сохранение отчёта отменено.";
+  } catch (reason) {
+    diagnosticsState.hidden = true;
+    showError(reason instanceof Error ? reason.message : "Не удалось сохранить диагностический отчёт.");
+  } finally {
+    exportDiagnosticsButton.disabled = false;
   }
 });
 document.querySelector<HTMLButtonElement>("#cancel")?.addEventListener("click", () => window.close());

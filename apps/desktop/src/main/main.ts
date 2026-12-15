@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from "
 import path from "node:path";
 import fs from "node:fs/promises";
 import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore, WindowStateStore, PortableLog } from "@github-pk/storage";
-import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from "@github-pk/shared";
+import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges, DiagnosticsReport } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
 import { SyncPlanningService } from "./sync-planning-service";
 import { SyncExecutionService } from "./sync-execution-service";
@@ -11,6 +11,7 @@ import { GitHubApiStateStore } from "@github-pk/storage";
 import { sharedGitHubApiDispatcher } from "@github-pk/providers";
 import { buildTrayMenuTemplate } from "./tray-menu";
 import { resolveWindowPlacement } from "./window-placement";
+import { DiagnosticsService, writeDiagnosticsReport } from "./diagnostics-service";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
@@ -66,6 +67,8 @@ let closePromptOpen = false;
 let windowStateTimer: NodeJS.Timeout | undefined;
 let secondInstanceDialogOpen = false;
 let logPruneTimer: NodeJS.Timeout | undefined;
+let diagnosticsService: DiagnosticsService | undefined;
+let lastDiagnosticsReport: DiagnosticsReport | null = null;
 
 async function saveWindowStateNow(): Promise<void> {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -252,6 +255,11 @@ async function openFolder(target: string): Promise<void> {
   if (result) throw new Error(`Не удалось открыть папку: ${result}`);
 }
 
+function localDateStamp(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function registerIpc(): void {
   ipcMain.handle("app:get-info", () => ({
     name: "GitHub PK",
@@ -266,6 +274,36 @@ function registerIpc(): void {
   });
   ipcMain.handle("app:open-portable-folder", () => openFolder(portableRoot));
   ipcMain.handle("app:open-logs-folder", () => openFolder(path.join(dataRoot, "logs")));
+  ipcMain.handle("diagnostics:run", async () => {
+    if (!diagnosticsService) throw new Error("Сервис диагностики ещё не готов.");
+    const report = await diagnosticsService.run();
+    lastDiagnosticsReport = report;
+    void logger.write("info", "diagnostics.completed", {
+      success: report.summary.success, warning: report.summary.warning, error: report.summary.error
+    });
+    return report;
+  });
+  ipcMain.handle("diagnostics:export", async () => {
+    if (!diagnosticsService) throw new Error("Сервис диагностики ещё не готов.");
+    const report = lastDiagnosticsReport ?? await diagnosticsService.run();
+    lastDiagnosticsReport = report;
+    const options = {
+      title: "Экспорт диагностического отчёта",
+      defaultPath: path.join(
+        portableRoot, `GitHub-PK-Diagnostics-${localDateStamp(new Date())}.txt`
+      ),
+      filters: [{ name: "Текстовый файл", extensions: ["txt"] }]
+    };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showSaveDialog(mainWindow, options)
+      : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return false;
+    const target = result.filePath.toLowerCase().endsWith(".txt")
+      ? result.filePath : `${result.filePath}.txt`;
+    await writeDiagnosticsReport(target, report);
+    void logger.write("info", "diagnostics.exported", { checks: report.checks.length });
+    return true;
+  });
 
   ipcMain.handle("connections:list", () => connectionService.list());
   ipcMain.handle("connections:sync-preview", async (_event, id: unknown) => {
@@ -608,6 +646,9 @@ app.whenReady().then(async () => {
   if (!hasLock) return;
   try {
     await preparePortableFolders();
+    diagnosticsService = new DiagnosticsService({
+      dataRoot, appVersion: app.getVersion(), settingsStore, connectionStore, tokenStore
+    });
     registerIpc();
     const settings = await settingsStore.load();
     currentSettings = settings;
