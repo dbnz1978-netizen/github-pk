@@ -131,21 +131,22 @@ export class GitHubClient {
   }
 
   private async collectTreeRecursively(owner: string, repo: string, rootSha: string): Promise<GitHubTreeEntry[]> {
-    const pending = [rootSha];
+    const pending: Array<{ sha: string; prefix: string }> = [{ sha: rootSha, prefix: "" }];
     const visited = new Set<string>();
     const files: GitHubTreeEntry[] = [];
 
     while (pending.length > 0) {
-      const treeSha = pending.shift()!;
-      if (visited.has(treeSha)) continue;
-      visited.add(treeSha);
+      const current = pending.shift()!;
+      const visitKey = `${current.sha}:${current.prefix}`;
+      if (visited.has(visitKey)) continue;
+      visited.add(visitKey);
 
       const tree = await this.request<{
         sha: string;
         tree: GitHubTreeEntry[];
         truncated: boolean;
       }>(
-        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${treeSha}`
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${current.sha}`
       );
 
       if (tree.truncated) {
@@ -153,8 +154,9 @@ export class GitHubClient {
       }
 
       for (const entry of tree.tree) {
-        if (entry.type === "tree") pending.push(entry.sha);
-        else if (entry.type === "blob") files.push(entry);
+        const entryPath = current.prefix ? `${current.prefix}/${entry.path}` : entry.path;
+        if (entry.type === "tree") pending.push({ sha: entry.sha, prefix: entryPath });
+        else if (entry.type === "blob") files.push({ ...entry, path: entryPath });
       }
     }
     return files;
