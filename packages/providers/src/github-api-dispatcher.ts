@@ -7,6 +7,14 @@ export interface AccountRateLimitState {
 }
 export type ApiRateLimitState = Record<string, AccountRateLimitState>;
 
+export class GitHubApiBudgetBlockedError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly rateLimit: { remaining?: number; resetAt?: number; retryAfterSeconds?: number; resource?: string }
+  ) { super(message); this.name = "GitHubApiBudgetBlockedError"; }
+}
+
 interface QueueState {
   tail: Promise<void>;
   lastWriteAt: number;
@@ -72,7 +80,9 @@ export class GitHubApiDispatcher {
     tokenFingerprint: string,
     method: string,
     url: string,
-    operation: () => Promise<Response>
+    operation: () => Promise<Response>,
+    writeIntervalMs = this.writeIntervalMs,
+    sleep: (milliseconds: number) => Promise<void> = this.sleep
   ): Promise<Response> {
     await this.ready;
     const key = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
@@ -90,14 +100,18 @@ export class GitHubApiDispatcher {
       const account = this.state[key];
       const budget = account?.resources[resource];
       if (account?.secondaryBlockedUntil && account.secondaryBlockedUntil > Date.now()) {
-        throw new Error(`GitHub secondary rate limit active until ${account.secondaryBlockedUntil}.`);
+        throw new GitHubApiBudgetBlockedError("GitHub secondary rate limit is active.", 429, {
+          retryAfterSeconds: Math.ceil((account.secondaryBlockedUntil - Date.now()) / 1000)
+        });
       }
       if (budget?.remaining === 0 && budget.resetAt && budget.resetAt * 1000 > Date.now()) {
-        throw new Error(`GitHub ${resource} rate limit exhausted until ${budget.resetAt}.`);
+        throw new GitHubApiBudgetBlockedError(`GitHub ${resource} rate limit is exhausted.`, 403, {
+          remaining: 0, resetAt: budget.resetAt, resource
+        });
       }
       if (method !== "GET") {
-        const wait = Math.max(0, this.writeIntervalMs - (Date.now() - queue.lastWriteAt));
-        if (wait > 0) await this.sleep(wait);
+        const wait = Math.max(0, writeIntervalMs - (Date.now() - queue.lastWriteAt));
+        if (wait > 0) await sleep(wait);
       }
       const response = await operation();
       const number = (name: string): number | undefined => {
@@ -136,6 +150,20 @@ export class GitHubApiDispatcher {
     } finally {
       release();
     }
+  }
+
+  async recordSecondaryLimit(tokenFingerprint: string, retryAfterSeconds?: number): Promise<void> {
+    await this.ready;
+    const key = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
+    const current = this.state[key] ?? {
+      accountId: Number(key) || 0, resources: {}, lastWriteAt: 0, updatedAt: Date.now()
+    };
+    this.state[key] = {
+      ...current,
+      secondaryBlockedUntil: Date.now() + Math.max(60, retryAfterSeconds ?? 60) * 1000,
+      updatedAt: Date.now()
+    };
+    await this.persist();
   }
 
   private async persist(): Promise<void> {
