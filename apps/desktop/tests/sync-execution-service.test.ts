@@ -35,9 +35,13 @@ describe("sync execution service", () => {
     const saves: SyncQueueItem[][] = [];
     const stateSave = vi.fn(async () => undefined);
     const remoteBefore: GitHubTreeSnapshot = { sha: "tree-before", commitSha: "head-before", entries: [] };
+    const expectedBlobSha = createHash("sha1")
+      .update(Buffer.from("blob 14\\0", "utf8"))
+      .update("new local file")
+      .digest("hex");
     const remoteAfter: GitHubTreeSnapshot = {
       sha: "tree-after", commitSha: "head-after",
-      entries: [{ path: "new.txt", mode: "100644", type: "blob", sha: "blob-after", size: 14 }]
+      entries: [{ path: "new.txt", mode: "100644", type: "blob", sha: expectedBlobSha, size: 14 }]
     };
     const client = {
       getDefaultBranchTree: vi.fn()
