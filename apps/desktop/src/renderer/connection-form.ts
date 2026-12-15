@@ -12,6 +12,11 @@ const descriptionInput = document.querySelector<HTMLTextAreaElement>("#descripti
 const tokenInput = document.querySelector<HTMLInputElement>("#token")!;
 const ownerInput = document.querySelector<HTMLInputElement>("#owner")!;
 const repositoryInput = document.querySelector<HTMLInputElement>("#repository")!;
+const existingMode = document.querySelector<HTMLInputElement>("#repo-existing")!;
+const createMode = document.querySelector<HTMLInputElement>("#repo-create")!;
+const createOptions = document.querySelector<HTMLElement>("#create-repository-options")!;
+const repositoryDescription = document.querySelector<HTMLTextAreaElement>("#repository-description")!;
+const repositoryVisibility = document.querySelector<HTMLSelectElement>("#repository-visibility")!;
 const localPathInput = document.querySelector<HTMLInputElement>("#local-path")!;
 const tokenStatus = document.querySelector<HTMLElement>("#token-status")!;
 const formError = document.querySelector<HTMLElement>("#form-error")!;
@@ -55,12 +60,21 @@ async function validateToken(): Promise<void> {
   }
 }
 
+function updateRepositoryMode(): void {
+  createOptions.hidden = !(createMode.checked && !editId);
+}
+existingMode.addEventListener("change", updateRepositoryMode);
+createMode.addEventListener("change", updateRepositoryMode);
+
 async function loadExisting(): Promise<void> {
   if (!editId) return;
   const records: ConnectionRecord[] = await window.githubPk.listConnections();
   const record = records.find(item => item.id === editId);
   if (!record) throw new Error("Подключение не найдено.");
   title.textContent = "Редактирование подключения";
+  existingMode.disabled = true;
+  createMode.disabled = true;
+  updateRepositoryMode();
   saveButton.textContent = "Сохранить изменения";
   nameInput.value = record.name;
   descriptionInput.value = record.description;
@@ -116,7 +130,10 @@ form.addEventListener("submit", async event => {
       owner: ownerInput.value,
       repository: repositoryInput.value,
       localPath: localPathInput.value,
-      token: tokenInput.value
+      token: tokenInput.value,
+      createRepository: createMode.checked && !editId,
+      repositoryDescription: repositoryDescription.value,
+      repositoryPrivate: repositoryVisibility.value === "private"
     };
     if (editId) await window.githubPk.updateConnection(editId, draft);
     else await window.githubPk.addConnection(draft);
@@ -129,4 +146,5 @@ form.addEventListener("submit", async event => {
   }
 });
 
+updateRepositoryMode();
 void loadExisting().catch(error => showError(error instanceof Error ? error.message : "Ошибка загрузки подключения."));

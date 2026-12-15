@@ -123,6 +123,22 @@ export class GitHubClient {
     );
   }
 
+  async createRepository(owner: string, name: string, description: string, isPrivate: boolean): Promise<GitHubRepository> {
+    const account = await this.validateToken();
+    let endpoint = "https://api.github.com/user/repos";
+    if (owner.toLocaleLowerCase("en-US") !== account.login.toLocaleLowerCase("en-US")) {
+      const target = await this.request<{ type?: string }>(`https://api.github.com/users/${encodeURIComponent(owner)}`);
+      if (target.type !== "Organization") {
+        throw new Error("Новый репозиторий можно создать только в своём аккаунте GitHub или в организации.");
+      }
+      endpoint = `https://api.github.com/orgs/${encodeURIComponent(owner)}/repos`;
+    }
+    return this.request<GitHubRepository>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ name, description: description.trim(), private: isPrivate, auto_init: true })
+    });
+  }
+
   async getBranchRef(owner: string, repo: string, branch: string): Promise<{ sha: string }> {
     const result = await this.request<{ object: { sha: string } }>(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(branch)}`

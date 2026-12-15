@@ -160,3 +160,11 @@ footer { margin-top: auto; padding-top: 30px; display: flex; align-items: center
 .help-section h2 { margin: 0 0 10px; font-size: 14px; }
 .help-section p, .help-section li { color: #aab2bf; font-size: 12px; line-height: 1.6; }
 .help-section ul { padding-left: 20px; margin: 8px 0 0; }
+
+.repo-mode { display: flex; gap: 18px; flex-wrap: wrap; }
+.mode-option { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 8px !important; font-weight: 500 !important; }
+.mode-option input { width: 15px !important; height: 15px; accent-color: #d9b43e; }
+.create-repository-options { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid #343b48; border-radius: 9px; background: #1a1f29; }
+.create-repository-options[hidden] { display: none; }
+.create-repository-options label { display: flex; flex-direction: column; gap: 7px; color: #dce1e9; font-size: 12px; font-weight: 600; }
+.create-repository-options textarea, .create-repository-options select { width: 100%; border: 1px solid #39404c; border-radius: 8px; padding: 10px 11px; color: #edf0f5; background: #1a1e27; font: inherit; font-size: 13px; }

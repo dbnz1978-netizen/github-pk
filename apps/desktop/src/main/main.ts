@@ -44,7 +44,10 @@ function parseDraft(value: unknown): ConnectionDraft {
     owner: requireString(draft.owner, "owner"),
     repository: requireString(draft.repository, "repository"),
     localPath: requireString(draft.localPath, "localPath"),
-    token: requireString(draft.token, "token")
+    token: requireString(draft.token, "token"),
+    createRepository: draft.createRepository === true,
+    repositoryDescription: typeof draft.repositoryDescription === "string" ? draft.repositoryDescription : "",
+    repositoryPrivate: draft.repositoryPrivate !== false
   };
 }
 

@@ -45,13 +45,7 @@ export class ConnectionService {
     if (!remote.default_branch) throw new Error("У репозитория не обнаружена основная ветка.");
     await client.getBranchRef(owner, repository, remote.default_branch);
 
-    const linkInfo = await lstat(localPath).catch(() => null);
-    if (!linkInfo || linkInfo.isSymbolicLink()) {
-      throw new Error("Выбранная локальная папка отсутствует либо является символической ссылкой.");
-    }
-    const folderInfo = await stat(localPath).catch(() => null);
-    if (!folderInfo?.isDirectory()) throw new Error("Выбранная локальная папка отсутствует или недоступна.");
-    await access(localPath, constants.R_OK | constants.W_OK);
+    await this.validateLocalFolder(localPath);
 
     const current = await this.connections.load();
     const normalizedPath = normalizeLocalPath(localPath);
@@ -74,7 +68,31 @@ export class ConnectionService {
     };
   }
 
+  private async validateLocalFolder(localPath: string): Promise<void> {
+    const linkInfo = await lstat(localPath).catch(() => null);
+    if (!linkInfo || linkInfo.isSymbolicLink()) throw new Error("Локальная папка отсутствует либо является символической ссылкой.");
+    const folderInfo = await stat(localPath).catch(() => null);
+    if (!folderInfo?.isDirectory()) throw new Error("Локальная папка отсутствует или недоступна.");
+    await access(localPath, constants.R_OK | constants.W_OK);
+  }
+
   async add(draft: ConnectionDraft): Promise<ConnectionRecord> {
+    if (draft.createRepository) {
+      const name = draft.name.trim();
+      const owner = draft.owner.trim();
+      const repository = draft.repository.trim();
+      if (!name || !owner || !repository) throw new Error("Для создания репозитория укажите название подключения, владельца и имя репозитория.");
+      await this.validateLocalFolder(draft.localPath);
+      const existingBeforeCreate = await this.connections.load();
+      const duplicate = existingBeforeCreate.find(item =>
+        normalizeLocalPath(item.localPath) === normalizeLocalPath(draft.localPath)
+        || (item.owner.toLowerCase() === owner.toLowerCase() && item.repository.toLowerCase() === repository.toLowerCase())
+      );
+      if (duplicate) throw new Error(`Эти данные уже используются подключением «${duplicate.name}». Дублирующее подключение запрещено.`);
+      await this.clientFactory(draft.token).createRepository(
+        owner, repository, draft.repositoryDescription ?? "", draft.repositoryPrivate ?? true
+      );
+    }
     const validated = await this.validateDraft(draft);
     const existing = await this.connections.load();
     const tokenResult = await this.resolveTokenId(draft.token, existing);

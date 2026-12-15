@@ -43,6 +43,31 @@ describe("GitHub client", () => {
     expect(headers.get("If-None-Match")).toBe('"user-v1"');
   });
 
+  it("creates a private user repository with an initialized default branch", async () => {
+    const created = { full_name: "tester/new-repo", default_branch: "main", private: true, archived: false };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ login: "tester", id: 7 }))
+      .mockResolvedValueOnce(response(created));
+    const client = new GitHubClient("test-token", fetchMock);
+    await expect(client.createRepository("tester", "new-repo", "my description", true)).resolves.toEqual(created);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://api.github.com/user/repos");
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      name: "new-repo", description: "my description", private: true, auto_init: true
+    });
+  });
+
+  it("creates an organization repository only when the target is an organization", async () => {
+    const created = { full_name: "acme/shared", default_branch: "main", private: false, archived: false };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ login: "tester", id: 7 }))
+      .mockResolvedValueOnce(response({ login: "acme", type: "Organization" }))
+      .mockResolvedValueOnce(response(created));
+    const client = new GitHubClient("test-token", fetchMock);
+    await expect(client.createRepository("acme", "shared", "", false)).resolves.toEqual(created);
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("https://api.github.com/orgs/acme/repos");
+  });
+
   it("falls back to a complete non-recursive tree walk when the recursive tree is truncated", async () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ object: { sha: "ref-sha" } }))

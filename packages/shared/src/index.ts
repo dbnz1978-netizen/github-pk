@@ -15,6 +15,9 @@ export interface ConnectionDraft {
   repository: string;
   localPath: string;
   token: string;
+  createRepository?: boolean;
+  repositoryDescription?: string;
+  repositoryPrivate?: boolean;
 }
 
 export interface ConnectionPresentationChanges {

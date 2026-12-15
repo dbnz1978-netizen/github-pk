@@ -23,11 +23,20 @@
             </div>
           </label>
           <div id="token-status" class="inline-status">Введите токен для проверки доступа.</div>
+          <div class="repo-mode">
+            <label class="mode-option"><input type="radio" name="repo-mode" id="repo-existing" value="existing" checked /> Подключить существующий</label>
+            <label class="mode-option"><input type="radio" name="repo-mode" id="repo-create" value="create" /> Создать новый</label>
+          </div>
           <div class="field-grid">
             <label>Владелец<input id="owner" required autocomplete="off" /></label>
             <label>Название репозитория<input id="repository" required autocomplete="off" /></label>
           </div>
-          <div class="hint">Токен должен иметь разрешение Contents: Read and write для выбранного репозитория.</div>
+          <div id="create-repository-options" class="create-repository-options" hidden>
+            <label>Описание нового репозитория <span class="optional">необязательно</span><textarea id="repository-description" rows="2" maxlength="350"></textarea></label>
+            <label>Видимость<select id="repository-visibility"><option value="private" selected>Приватный</option><option value="public">Публичный</option></select></label>
+            <div class="hint">Для создания потребуется право Administration на создание репозиториев. Новый репозиторий будет создан с начальным README.</div>
+          </div>
+          <div class="hint">Для синхронизации требуется Contents: Read and write. Для создания нового репозитория также требуется соответствующее право создания репозиториев.</div>
         </section>
         <section class="form-section">
           <h2>Локальная папка</h2>
