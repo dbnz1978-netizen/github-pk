@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { isUnavailableFolderError } from "../src/main/sync-runtime-coordinator.js";
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { FSWatcher } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import type { ConnectionRecord } from "@github-pk/shared";
+import { isUnavailableFolderError, SyncRuntimeCoordinator } from "../src/main/sync-runtime-coordinator.js";
 
 describe("removable folder recovery classification", () => {
   it.each(["ENOENT", "ENOTDIR", "ENODEV", "EIO", "EBUSY"])(
@@ -19,5 +26,52 @@ describe("removable folder recovery classification", () => {
   it("rejects non-system errors", () => {
     expect(isUnavailableFolderError(new Error("unknown failure"))).toBe(false);
     expect(isUnavailableFolderError(null)).toBe(false);
+  });
+});
+
+describe("SyncRuntimeCoordinator removable-drive watcher recovery", () => {
+  it("recreates a watcher after the selected folder disappears and returns", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "github-pk-watch-"));
+    const root = path.join(temp, "removable");
+    await mkdir(root);
+    let records: ConnectionRecord[] = [{
+      id: "connection-1", name: "USB", description: "", owner: "owner", repository: "repo",
+      branch: "main", localPath: root, tokenId: "token-1", enabled: true, hidden: false,
+      notificationsEnabled: true, collapsed: false, order: 0, runtimeStatus: "working"
+    }];
+    const connections = {
+      load: vi.fn(async () => records),
+      save: vi.fn(async (next: ConnectionRecord[]) => { records = next; })
+    };
+    const watchers: Array<EventEmitter & { close: () => void; closed: boolean }> = [];
+    const watchImpl = ((filePath: string) => {
+      if (!existsSync(filePath)) throw Object.assign(new Error("drive missing"), { code: "ENOENT" });
+      const watcher = new EventEmitter() as EventEmitter & { close: () => void; closed: boolean };
+      watcher.closed = false;
+      watcher.close = () => { watcher.closed = true; };
+      watchers.push(watcher);
+      return watcher as unknown as FSWatcher;
+    }) as unknown as typeof import("node:fs").watch;
+    const coordinator = new SyncRuntimeCoordinator(
+      connections as never, {} as never, {} as never, {} as never,
+      {} as never, {} as never, {} as never, watchImpl
+    );
+
+    try {
+      await coordinator.refreshConnections();
+      expect(watchers).toHaveLength(1);
+      await rm(root, { recursive: true, force: true });
+      await coordinator.refreshConnections();
+      expect(watchers[0]?.closed).toBe(true);
+      expect(records[0]?.runtimeStatus).toBe("folder-unavailable");
+
+      await mkdir(root);
+      await coordinator.refreshConnections();
+      expect(watchers).toHaveLength(2);
+      expect(watchers[1]?.closed).toBe(false);
+    } finally {
+      await coordinator.stop();
+      await rm(temp, { recursive: true, force: true });
+    }
   });
 });
