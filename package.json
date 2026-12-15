@@ -11,7 +11,7 @@
     "dev": "npm run dev --workspace @github-pk/desktop",
     "build": "npm run build --workspace @github-pk/shared && npm run build --workspace @github-pk/desktop",
     "typecheck": "npm run build --workspace @github-pk/shared && npm run typecheck --workspace @github-pk/desktop",
-    "test": "npm run test --workspace @github-pk/core && npm run test --workspace @github-pk/providers && npm run test --workspace @github-pk/storage",
+    "test": "npm run build --workspace @github-pk/shared && npm run test --workspace @github-pk/core && npm run test --workspace @github-pk/providers && npm run test --workspace @github-pk/storage",
     "package:win": "npm run build --workspace @github-pk/shared && npm run package:win --workspace @github-pk/desktop"
   },
   "engines": {
