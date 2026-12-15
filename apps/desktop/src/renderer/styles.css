@@ -153,3 +153,10 @@ footer { margin-top: auto; padding-top: 30px; display: flex; align-items: center
   .list-toolbar input, .list-toolbar select { flex-basis: 100%; }
   .connection-card-header { flex-wrap: wrap; }
 }
+
+.help-page { max-width: 760px; margin: 0 auto; padding: 30px 34px 40px; }
+.help-page h1 { margin: 10px 0 24px; font-size: 25px; }
+.help-section { padding: 16px 18px; margin-bottom: 13px; border: 1px solid #303744; border-radius: 11px; background: #171b23; }
+.help-section h2 { margin: 0 0 10px; font-size: 14px; }
+.help-section p, .help-section li { color: #aab2bf; font-size: 12px; line-height: 1.6; }
+.help-section ul { padding-left: 20px; margin: 8px 0 0; }

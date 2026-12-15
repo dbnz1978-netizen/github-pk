@@ -34,6 +34,9 @@ export interface DesktopApi {
   updateConnectionPresentation(id: string, changes: ConnectionPresentationChanges): Promise<ConnectionRecord>;
   setAllConnectionsCollapsed(collapsed: boolean): Promise<void>;
   reorderConnections(ids: string[]): Promise<void>;
+  openConnectionFolder(id: string): Promise<void>;
+  openConnectionGithub(id: string): Promise<void>;
+  openHelpWindow(): Promise<void>;
   removeConnection(id: string): Promise<void>;
   openConnectionForm(id?: string): Promise<void>;
   chooseLocalFolder(): Promise<string | null>;

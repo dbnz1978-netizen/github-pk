@@ -26,6 +26,7 @@ if (!hasLock) app.quit();
 let mainWindow: BrowserWindow | null = null;
 let connectionFormWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
+let helpWindow: BrowserWindow | null = null;
 
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length > 4096) {
@@ -156,6 +157,18 @@ function registerIpc(): void {
     return settingsStore.load();
   });
   ipcMain.handle("settings:open-window", () => openSettingsWindow());
+  ipcMain.handle("help:open-window", () => openHelpWindow());
+  ipcMain.handle("connections:open-folder", async (_event, id: unknown) => {
+    const record = (await connectionService.list()).find(item => item.id === requireString(id, "id"));
+    if (!record) throw new Error("Подключение не найдено.");
+    const result = await shell.openPath(record.localPath);
+    if (result) throw new Error(`Не удалось открыть локальную папку: ${result}`);
+  });
+  ipcMain.handle("connections:open-github", async (_event, id: unknown) => {
+    const record = (await connectionService.list()).find(item => item.id === requireString(id, "id"));
+    if (!record) throw new Error("Подключение не найдено.");
+    await shell.openExternal(`https://github.com/${encodeURIComponent(record.owner)}/${encodeURIComponent(record.repository)}`);
+  });
 }
 
 
@@ -182,6 +195,24 @@ async function countFolderFiles(folderPath: string): Promise<number | null> {
   }
 }
 
+
+
+function openHelpWindow(): void {
+  if (helpWindow && !helpWindow.isDestroyed()) { helpWindow.focus(); return; }
+  helpWindow = new BrowserWindow({
+    width: 680, height: 720, minWidth: 520, minHeight: 500,
+    show: false, title: "Справка — GitHub PK", parent: mainWindow ?? undefined,
+    backgroundColor: "#111318",
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/preload.js"),
+      contextIsolation: true, nodeIntegration: false, sandbox: true
+    }
+  });
+  helpWindow.once("ready-to-show", () => helpWindow?.show());
+  helpWindow.on("closed", () => { helpWindow = null; });
+  if (isDev) void helpWindow.loadURL("http://127.0.0.1:5173/help.html");
+  else void helpWindow.loadFile(path.join(__dirname, "../renderer/help.html"));
+}
 
 function openSettingsWindow(): void {
   if (settingsWindow && !settingsWindow.isDestroyed()) {

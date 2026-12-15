@@ -8,6 +8,7 @@ const locationLabel = document.querySelector<HTMLElement>("#portable-location");
 const repositoryLink = document.querySelector<HTMLButtonElement>("#repository-link");
 const addButton = document.querySelector<HTMLButtonElement>("#add-connection");
 const settingsButton = document.querySelector<HTMLButtonElement>("#settings-button");
+const helpButton = document.querySelector<HTMLButtonElement>("#help-button");
 const emptyState = document.querySelector<HTMLElement>(".empty-state");
 const connectionList = document.querySelector<HTMLElement>("#connection-list");
 const tools = document.querySelector<HTMLElement>("#connection-tools");
@@ -119,11 +120,15 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
       runAction(hide, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { hidden: !connection.hidden }); await renderConnections(); });
     });
     const edit = makeButton("Редактировать", "secondary-button", () => { void window.githubPk.openConnectionForm(connection.id); });
+    const openFolder = makeButton("Открыть папку", "secondary-button", () => {});
+    openFolder.addEventListener("click", () => runAction(openFolder, () => window.githubPk.openConnectionFolder(connection.id)));
+    const openGithub = makeButton("Открыть GitHub", "secondary-button", () => {});
+    openGithub.addEventListener("click", () => runAction(openGithub, () => window.githubPk.openConnectionGithub(connection.id)));
     const remove = makeButton("Удалить", "secondary-button danger-button", () => {
         if (!window.confirm(`Удалить подключение «${connection.name}»? Локальная папка и репозиторий GitHub останутся без изменений.`)) return;
         runAction(remove, async () => { await window.githubPk.removeConnection(connection.id); await renderConnections(); });
       });
-    actions.append(edit, hide, remove);
+    actions.append(edit, openFolder, openGithub, hide, remove);
     details.append(preferences, actions); card.append(details);
   }
   return card;
@@ -191,6 +196,7 @@ async function initialize(): Promise<void> {
 
 addButton?.addEventListener("click", () => { void window.githubPk.openConnectionForm(); });
 settingsButton?.addEventListener("click", () => { void window.githubPk.openSettingsWindow(); });
+helpButton?.addEventListener("click", () => { void window.githubPk.openHelpWindow(); });
 repositoryLink?.addEventListener("click", () => { void window.githubPk.openProjectRepository(); });
 searchInput?.addEventListener("input", () => { void renderConnections(); });
 filterSelect?.addEventListener("change", () => { void renderConnections(); });
