@@ -45,6 +45,14 @@ describe("persistent sync queue rules", () => {
     expect(queue.find(item => item.path === "active.txt")?.state).toBe("in-progress");
   });
 
+  it("restores in-progress operations as pending after an application crash", async () => {
+    const { recoverInterruptedQueue } = await import("./operation-queue.js");
+    const item = { id: "upload:a.txt", type: "upload" as const, path: "a.txt", size: 20, state: "in-progress" as const, queuedAt: 1, attempts: 2 };
+    expect(recoverInterruptedQueue([item])).toEqual([{
+      ...item, state: "pending", attempts: 3, lastError: "Операция была прервана завершением приложения."
+    }]);
+  });
+
   it("supports starting, retrying and completing an operation", () => {
     const item = { id: "upload:a.txt", type: "upload" as const, path: "a.txt", size: 20, state: "pending" as const, queuedAt: 1, attempts: 0 };
     const started = markOperationStarted([item], item.id);

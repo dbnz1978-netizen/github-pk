@@ -66,6 +66,12 @@ export function reconcileSyncQueue(
   return result.sort((a, b) => a.queuedAt - b.queuedAt || a.path.localeCompare(b.path));
 }
 
+export function recoverInterruptedQueue(queue: readonly SyncQueueItem[]): SyncQueueItem[] {
+  return queue.map(item => item.state === "in-progress"
+    ? { ...item, state: "pending", attempts: item.attempts + 1, lastError: "Операция была прервана завершением приложения." }
+    : item);
+}
+
 export function markOperationStarted(queue: readonly SyncQueueItem[], id: string): SyncQueueItem[] {
   return queue.map(item => item.id === id ? { ...item, state: "in-progress" } : item);
 }
