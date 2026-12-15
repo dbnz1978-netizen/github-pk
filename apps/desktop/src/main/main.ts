@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore } from "@github-pk/storage";
@@ -9,12 +9,18 @@ import { SyncExecutionService } from "./sync-execution-service";
 import { SyncRuntimeCoordinator } from "./sync-runtime-coordinator";
 import { GitHubApiStateStore } from "@github-pk/storage";
 import { sharedGitHubApiDispatcher } from "@github-pk/providers";
+import { buildTrayMenuTemplate } from "./tray-menu";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
   ? path.resolve(__dirname, "../../../../")
   : path.dirname(process.execPath);
 const dataRoot = path.join(portableRoot, "data");
+const assetsRoot = isDev
+  ? path.resolve(__dirname, "../../assets")
+  : path.join(process.resourcesPath, "assets");
+const appIconPath = path.join(assetsRoot, "icon.ico");
+const trayIconPath = path.join(assetsRoot, "tray.ico");
 const portableStore = new PortableJsonStore(dataRoot);
 const tokenStore = new PortableTokenStore(path.join(dataRoot, "tokens"));
 const connectionStore = new ConnectionStore(portableStore);
@@ -48,6 +54,99 @@ let mainWindow: BrowserWindow | null = null;
 let connectionFormWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
 let helpWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let currentSettings: AppSettings | null = null;
+let quitting = false;
+let shutdownComplete = false;
+let quitPromise: Promise<void> | null = null;
+let closePromptOpen = false;
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray(): void {
+  if (tray) return;
+  try {
+    const nextTray = new Tray(trayIconPath);
+    nextTray.setToolTip("GitHub PK");
+    nextTray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate(
+      () => showMainWindow(),
+      () => { void requestQuit(); }
+    )));
+    nextTray.on("click", () => showMainWindow());
+    nextTray.on("double-click", () => showMainWindow());
+    tray = nextTray;
+  } catch (error) {
+    console.error("Не удалось создать значок в системном трее:", error);
+  }
+}
+
+function destroyTray(): void {
+  if (!tray) return;
+  tray.destroy();
+  tray = null;
+}
+
+function applyMinimizeToTray(enabled: boolean, showHiddenWindow: boolean): void {
+  if (enabled) {
+    createTray();
+    return;
+  }
+  const wasHidden = showHiddenWindow && mainWindow !== null && !mainWindow.isDestroyed() && !mainWindow.isVisible();
+  destroyTray();
+  if (wasHidden) showMainWindow();
+}
+
+function applyLoginItem(enabled: boolean): void {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: enabled, path: process.execPath, args: [] });
+}
+
+async function confirmMainWindowClose(): Promise<void> {
+  if (closePromptOpen) return;
+  closePromptOpen = true;
+  try {
+    const options = {
+      type: "question" as const,
+      title: "GitHub PK",
+      message: "Закрыть GitHub PK?",
+      detail: "Текущая передача данных будет безопасно завершена, после чего синхронизация остановится.",
+      buttons: ["Закрыть", "Отмена"],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true
+    };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    if (result.response === 0) void requestQuit();
+  } finally {
+    closePromptOpen = false;
+  }
+}
+
+function requestQuit(): Promise<void> {
+  if (quitPromise) return quitPromise;
+  quitting = true;
+  quitPromise = (async () => {
+    try {
+      syncExecutionService.requestStop();
+      await syncRuntimeCoordinator.stopAndWait();
+      await syncExecutionService.waitForIdle();
+    } catch (error) {
+      console.error("Ошибка при завершении работы:", error);
+    } finally {
+      shutdownComplete = true;
+      destroyTray();
+      app.quit();
+    }
+  })();
+  return quitPromise;
+}
 
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length > 4096) {
@@ -228,6 +327,10 @@ function registerIpc(): void {
   ipcMain.handle("settings:save", async (_event, settings: unknown) => {
     if (!settings || typeof settings !== "object") throw new Error("Некорректные настройки.");
     await settingsStore.save(settings as AppSettings);
+    const saved = await settingsStore.load();
+    currentSettings = saved;
+    applyMinimizeToTray(saved.minimizeToTray, true);
+    applyLoginItem(saved.launchAtWindowsStartup);
     await syncRuntimeCoordinator.restartPolling();
     return settingsStore.load();
   });
@@ -277,6 +380,7 @@ function openHelpWindow(): void {
   helpWindow = new BrowserWindow({
     width: 680, height: 720, minWidth: 520, minHeight: 500,
     show: false, title: "Справка — GitHub PK", parent: mainWindow ?? undefined,
+    icon: appIconPath,
     backgroundColor: "#111318",
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
@@ -302,6 +406,7 @@ function openSettingsWindow(): void {
     show: false,
     title: "Настройки — GitHub PK",
     parent: mainWindow ?? undefined,
+    icon: appIconPath,
     backgroundColor: "#111318",
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
@@ -330,6 +435,7 @@ function openConnectionForm(connectionId?: string): void {
     title: connectionId ? "Редактирование подключения — GitHub PK" : "Новое подключение — GitHub PK",
     parent: mainWindow ?? undefined,
     modal: false,
+    icon: appIconPath,
     backgroundColor: "#111318",
     webPreferences: {
       preload: path.join(__dirname, "../preload/preload.js"),
@@ -357,6 +463,7 @@ async function createWindow(): Promise<void> {
     minWidth: 500,
     minHeight: 600,
     show: false,
+    icon: appIconPath,
     backgroundColor: "#111318",
     title: "GitHub PK",
     webPreferences: {
@@ -368,6 +475,15 @@ async function createWindow(): Promise<void> {
   });
 
   mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("close", event => {
+    if (quitting) return;
+    event.preventDefault();
+    if (currentSettings?.minimizeToTray && tray) {
+      mainWindow?.hide();
+      return;
+    }
+    void confirmMainWindowClose();
+  });
   mainWindow.on("closed", () => { mainWindow = null; });
 
   if (isDev) {
@@ -390,12 +506,16 @@ app.whenReady().then(async () => {
   try {
     await preparePortableFolders();
     registerIpc();
+    const settings = await settingsStore.load();
+    currentSettings = settings;
     await createWindow();
     syncRuntimeCoordinator.setStatusListener(() => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("connections:changed");
       }
     });
+    applyMinimizeToTray(settings.minimizeToTray, false);
+    applyLoginItem(settings.launchAtWindowsStartup);
     await syncRuntimeCoordinator.start();
   } catch (error) {
     console.error("GitHub PK startup failed:", error);
@@ -403,7 +523,12 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on("before-quit", () => { void syncRuntimeCoordinator.stop(); });
+app.on("before-quit", event => {
+  if (!shutdownComplete) {
+    event.preventDefault();
+    void requestQuit();
+  }
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

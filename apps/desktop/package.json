@@ -35,10 +35,17 @@
       "dist/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "assets",
+        "to": "assets"
+      }
+    ],
     "extraMetadata": {
       "main": "dist/main/main.js"
     },
     "win": {
+      "icon": "assets/icon.ico",
       "target": [
         {
           "target": "dir",
