@@ -119,7 +119,7 @@ describe("GitHub client", () => {
   it("spaces GitHub write requests by the configured minimum interval", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => response({ sha: "blob-sha" }));
     const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
-    const client = new GitHubClient("test-token", fetchMock, 1000, sleepMock);
+    const client = new GitHubClient("spacing-test-token", fetchMock, 1000, sleepMock);
     await client.createBlob("owner", "repo", "YQ==");
     await client.createBlob("owner", "repo", "Yg==");
     expect(fetchMock).toHaveBeenCalledTimes(2);
