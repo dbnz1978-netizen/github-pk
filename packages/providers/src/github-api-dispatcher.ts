@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 export interface AccountRateLimitState {
   accountId: number;
   resources: Record<string, { limit?: number; remaining?: number; used?: number; resetAt?: number }>;
@@ -164,6 +165,28 @@ export class GitHubApiDispatcher {
     } finally {
       release();
     }
+  }
+
+  async getRateLimitBudgetForToken(token: string): Promise<{
+    remaining?: number; resetAt?: number; retryAfterSeconds?: number; blockedUntil?: number;
+  } | undefined> {
+    await this.ready;
+    const fingerprint = createHash("sha256").update(token.trim()).digest("hex");
+    const key = this.tokenAccounts.get(fingerprint) ?? `token:${fingerprint}`;
+    const account = this.state[key];
+    if (!account) return undefined;
+    const core = account.resources.core;
+    const secondaryRemaining = account.secondaryBlockedUntil
+      ? Math.max(0, Math.ceil((account.secondaryBlockedUntil - Date.now()) / 1000))
+      : undefined;
+    const primaryBlockedUntil = core?.remaining === 0 && core.resetAt
+      ? core.resetAt * 1000 : 0;
+    return {
+      ...(core?.remaining === undefined ? {} : { remaining: core.remaining }),
+      ...(core?.resetAt === undefined ? {} : { resetAt: core.resetAt }),
+      ...(secondaryRemaining === undefined ? {} : { retryAfterSeconds: secondaryRemaining }),
+      blockedUntil: Math.max(primaryBlockedUntil, account.secondaryBlockedUntil ?? 0)
+    };
   }
 
   async recordSecondaryLimit(tokenFingerprint: string, retryAfterSeconds?: number): Promise<void> {
