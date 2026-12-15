@@ -27,6 +27,7 @@ export interface DesktopApi {
   removeConnection(id: string): Promise<void>;
   openConnectionForm(id?: string): Promise<void>;
   chooseLocalFolder(): Promise<string | null>;
+  countFolderFiles(folderPath: string): Promise<number | null>;
   onConnectionsChanged(callback: () => void): () => void;
 }
 
