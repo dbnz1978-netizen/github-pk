@@ -33,13 +33,27 @@ describe("GitHub client", () => {
     }
   });
 
-  it("rejects truncated Git trees instead of returning incomplete snapshots", async () => {
+  it("uses ETag conditional requests and reuses a cached 304 response", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ login: "tester", id: 7 }, 200, { etag: '"user-v1"' }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const client = new GitHubClient("test-token", fetchMock);
+    await client.validateToken();
+    await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ "If-None-Match": '"user-v1"' });
+  });
+
+  it("falls back to a complete non-recursive tree walk when the recursive tree is truncated", async () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ object: { sha: "ref-sha" } }))
       .mockResolvedValueOnce(response({ tree: { sha: "commit-tree-sha" } }))
-      .mockResolvedValueOnce(response({ sha: "tree-sha", truncated: true, tree: [] }));
+      .mockResolvedValueOnce(response({ sha: "tree-sha", truncated: true, tree: [] }))
+      .mockResolvedValueOnce(response({
+        sha: "tree-sha", truncated: false,
+        tree: [{ path: "readme.md", mode: "100644", type: "blob", sha: "blob-sha", size: 12 }]
+      }));
     const client = new GitHubClient("test-token", fetchMock);
     await expect(client.getDefaultBranchTree("owner", "repo", "main"))
-      .rejects.toThrow("truncated tree");
+      .resolves.toMatchObject({ sha: "tree-sha", entries: [{ path: "readme.md" }] });
   });
 });
