@@ -10,7 +10,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: "src/renderer/index.html",
-        connectionForm: "src/renderer/connection-form.html"
+        connectionForm: "src/renderer/connection-form.html",
+        settings: "src/renderer/settings.html"
       }
     }
   },
