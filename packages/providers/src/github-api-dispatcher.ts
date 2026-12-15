@@ -142,7 +142,11 @@ export class GitHubApiDispatcher {
           : Number.isFinite(Date.parse(retryRaw))
             ? Math.max(0, Math.ceil((Date.parse(retryRaw) - Date.now()) / 1000))
             : undefined;
-      const isLimit = response.status === 429 || (response.status === 403 && retryRaw !== null);
+      // GitHub may report a secondary limit as 403 without Retry-After. A positive
+      // primary remaining count distinguishes that case from an exhausted primary quota.
+      const isLimit = response.status === 429 || (
+        response.status === 403 && (retryRaw !== null || (remaining !== undefined && remaining > 0))
+      );
       const current = this.state[key] ?? {
         accountId: Number(key) || 0, resources: {}, lastWriteAt: 0, updatedAt: Date.now()
       };
