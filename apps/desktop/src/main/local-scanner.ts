@@ -195,7 +195,10 @@ async function hashStableFile(
     }
 
     const after = await handle.stat();
-    if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs) {
+    const pathAfter = await lstat(filePath);
+    if (pathAfter.isSymbolicLink() || identityChanged(after, pathAfter)
+      || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs
+      || pathAfter.size !== opened.size || pathAfter.mtimeMs !== opened.mtimeMs) {
       throw new Error("Файл изменился во время вычисления контрольной суммы.");
     }
     return { sha256: hash.digest("hex"), gitObjectSha: gitHash.digest("hex") };
