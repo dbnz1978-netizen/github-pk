@@ -143,6 +143,7 @@ function registerIpc(): void {
       throw new Error("Сначала выполните начальную синхронизацию и подтвердите её план. После этого можно включить автоматическую синхронизацию.");
     }
     const result = await connectionService.setEnabled(connectionId, enabled);
+    if (enabled) syncPlanningService.invalidateLocalSnapshot(connectionId);
     await syncRuntimeCoordinator.refreshConnections();
     await syncRuntimeCoordinator.restartPolling();
     mainWindow?.webContents.send("connections:changed");
