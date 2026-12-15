@@ -283,21 +283,21 @@ export class GitHubClient {
     expectedHeadSha: string,
     baseTreeSha: string,
     changes: readonly GitHubTreeChange[],
-    message: string
-  ): Promise<string> {
+    message: string,
+    verifyHead = true
+  ): Promise<{ commitSha: string; treeSha: string }> {
     if (changes.length === 0) throw new Error("Пакет не содержит изменений.");
-    const before = await this.getBranchRef(owner, repo, branch);
-    if (before.sha !== expectedHeadSha) {
-      throw new Error("Ветка GitHub изменилась после построения снимка. Требуется повторная сверка.");
+    if (verifyHead) {
+      const before = await this.getBranchRef(owner, repo, branch);
+      if (before.sha !== expectedHeadSha) {
+        throw new Error("Ветка GitHub изменилась после построения снимка. Требуется повторная сверка.");
+      }
     }
     const tree = await this.createTree(owner, repo, baseTreeSha, changes);
     const commit = await this.createCommit(owner, repo, message, tree.sha, expectedHeadSha);
-    const latest = await this.getBranchRef(owner, repo, branch);
-    if (latest.sha !== expectedHeadSha) {
-      throw new Error("Ветка GitHub изменилась во время подготовки коммита. Публикация отменена.");
-    }
+    // force=false rejects a non-fast-forward update if another client moved the branch.
     await this.updateBranchRef(owner, repo, branch, commit.sha);
-    return commit.sha;
+    return { commitSha: commit.sha, treeSha: tree.sha };
   }
 
   async getBranchRef(owner: string, repo: string, branch: string): Promise<{ sha: string }> {

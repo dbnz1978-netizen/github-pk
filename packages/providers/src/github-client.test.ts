@@ -108,21 +108,20 @@ describe("GitHub client", () => {
       .mockResolvedValueOnce(response({ object: { sha: "head-sha" } }))
       .mockResolvedValueOnce(response({ sha: "tree-new" }))
       .mockResolvedValueOnce(response({ sha: "commit-new" }))
-      .mockResolvedValueOnce(response({ object: { sha: "head-sha" } }))
       .mockResolvedValueOnce(response({ ref: "refs/heads/main" }));
     const client = new GitHubClient("test-token", fetchMock, 0);
     await expect(client.publishBatch("owner", "repo", "main", "head-sha", "tree-old", [
       { path: "docs/readme.md", sha: "blob-new" },
       { path: "obsolete.txt", sha: null }
-    ], "GitHub PK: synchronize files")).resolves.toBe("commit-new");
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    ], "GitHub PK: synchronize files")).resolves.toEqual({ commitSha: "commit-new", treeSha: "tree-new" });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).tree).toEqual([
       { path: "docs/readme.md", mode: "100644", type: "blob", sha: "blob-new" },
       { path: "obsolete.txt", mode: "100644", type: "blob", sha: null }
     ]);
-    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe("PATCH");
-    expect(JSON.parse(String(fetchMock.mock.calls[4]?.[1]?.body))).toEqual({ sha: "commit-new", force: false });
+    expect(fetchMock.mock.calls[3]?.[1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toEqual({ sha: "commit-new", force: false });
   });
 
   it("refuses to publish if the branch changed since the snapshot", async () => {
