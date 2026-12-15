@@ -265,8 +265,12 @@ function snapshotsAreAligned(
   for (const filePath of paths) {
     const localFile = local.files.get(filePath);
     const remoteFile = remote.files.get(filePath);
-    if (!localFile || !remoteFile) return false;
-    if (localFile.unsupported || remoteFile.unsupported) continue;
+    if (localFile?.unsupported || remoteFile?.unsupported) continue;
+    if (!localFile || !remoteFile) {
+      const present = localFile ?? remoteFile;
+      if (present && !evaluateFilePolicy(present, excludedExtensions).transferContent) continue;
+      return false;
+    }
     if (evaluateFilePolicy(localFile, excludedExtensions).transferContent
       && localFile.gitObjectSha !== remoteFile.gitObjectSha) return false;
   }
