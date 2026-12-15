@@ -123,6 +123,13 @@ export class GitHubClient {
     );
   }
 
+  async getBranchRef(owner: string, repo: string, branch: string): Promise<{ sha: string }> {
+    const result = await this.request<{ object: { sha: string } }>(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(branch)}`
+    );
+    return { sha: result.object.sha };
+  }
+
   private async collectTreeRecursively(owner: string, repo: string, rootSha: string): Promise<GitHubTreeEntry[]> {
     const pending = [rootSha];
     const visited = new Set<string>();
