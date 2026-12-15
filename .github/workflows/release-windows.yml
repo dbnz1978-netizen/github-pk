@@ -1,0 +1,51 @@
+name: Windows Portable Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Build portable application
+        run: npm run package:win
+      - name: Assemble ZIP and SHA-256
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $folder = "GitHub PK"
+          New-Item -ItemType Directory -Force -Path "package/$folder" | Out-Null
+          Copy-Item -Path "release/win-unpacked/*" -Destination "package/$folder" -Recurse -Force
+          if (-not (Test-Path "package/$folder/GitHub PK.exe")) {
+            throw "GitHub PK.exe was not found in the portable package."
+          }
+          $zipName = "GitHub-PK-v$version-Windows-Portable.zip"
+          Compress-Archive -Path "package/$folder" -DestinationPath $zipName -CompressionLevel Optimal
+          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -Path "$zipName.sha256" -Encoding ascii
+          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SHA_NAME=$zipName.sha256" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ env.ZIP_NAME }}
+            ${{ env.SHA_NAME }}
+          generate_release_notes: true
