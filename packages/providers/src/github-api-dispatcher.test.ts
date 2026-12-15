@@ -34,6 +34,33 @@ describe("GitHub API dispatcher", () => {
     expect(events).toEqual(["first-start", "first-end", "second-start"]);
   });
 
+  it("serializes durable state writes across independent accounts", async () => {
+    let activeWrites = 0;
+    let maxActiveWrites = 0;
+    let releaseFirst!: () => void;
+    let markStarted!: () => void;
+    const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+    const gate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
+    dispatcher.setPersistence(async () => ({}), async () => {
+      activeWrites++;
+      maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
+      if (activeWrites === 1 && maxActiveWrites === 1) {
+        markStarted();
+        await gate;
+      }
+      activeWrites--;
+    });
+    const first = dispatcher.associate("pat-e", 7005);
+    await firstStarted;
+    const second = dispatcher.associate("pat-f", 7006);
+    await Promise.resolve();
+    expect(maxActiveWrites).toBe(1);
+    releaseFirst();
+    await Promise.all([first, second]);
+    expect(maxActiveWrites).toBe(1);
+  });
+
   it("restores exhausted primary quota and refuses to send another request until reset", async () => {
     const now = Math.floor(Date.now() / 1000);
     const load = vi.fn().mockResolvedValue({
