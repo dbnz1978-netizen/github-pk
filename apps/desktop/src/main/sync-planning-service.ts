@@ -6,7 +6,8 @@ import {
   createRemoteSnapshot,
   reconcileSyncQueue
 } from "@github-pk/core";
-import type { GitHubClient, GitHubTreeSnapshot } from "@github-pk/providers";
+import { GitHubClient } from "@github-pk/providers";
+import type { GitHubTreeSnapshot } from "@github-pk/providers";
 import {
   ConnectionStore,
   MirrorStateStore,
@@ -42,7 +43,7 @@ export class SyncPlanningService {
     private readonly mirrorStates: MirrorStateStore,
     private readonly queues: SyncQueueStore,
     private readonly clientFactory: (token: string) => Pick<GitHubClient, "getDefaultBranchTree"> =
-      token => new (requireGitHubClient())(token)
+      token => new GitHubClient(token)
   ) {}
 
   async prepare(connectionId: string): Promise<SyncPlanPreview> {
@@ -69,7 +70,8 @@ export class SyncPlanningService {
     const nextQueue = reconcileSyncQueue(currentQueue, plan, localResult.snapshot, remoteResult.snapshot);
     await this.queues.save(connectionId, nextQueue);
 
-    if (plan.actions.length === 0 && nextQueue.length === 0) {
+    const noFileOperationsRequired = plan.actions.every(action => action.type === "metadata-only");
+    if (noFileOperationsRequired && plan.counts.conflicts === 0 && nextQueue.length === 0) {
       await this.mirrorStates.save(connectionId, {
         local: localResult.snapshot,
         remote: remoteResult.snapshot,
@@ -100,7 +102,3 @@ export class SyncPlanningService {
   }
 }
 
-function requireGitHubClient(): typeof import("@github-pk/providers").GitHubClient {
-  // Kept in a function so tests can inject a fake client without making a network request.
-  return require("@github-pk/providers").GitHubClient as typeof import("@github-pk/providers").GitHubClient;
-}
