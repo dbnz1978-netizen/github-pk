@@ -186,7 +186,10 @@ export class SyncRuntimeCoordinator {
       if (preview.conflicts > 0) {
         throw new Error(`Обнаружены конфликты синхронизации: ${preview.conflicts}. Требуется проверка.`);
       }
-      if (preview.queueCount > 0) await this.execution.execute(connectionId);
+      if (preview.queueCount > 0) {
+        await this.execution.execute(connectionId);
+        this.planning.invalidateLocalSnapshot(connectionId);
+      }
       await this.updateStatus(connectionId, "working");
       if (this.rateLimitBudget?.blockedUntil && this.rateLimitBudget.blockedUntil <= Date.now()) {
         this.rateLimitBudget = undefined;
