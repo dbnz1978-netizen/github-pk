@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore } from "@github-pk/storage";
+import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore } from "@github-pk/storage";
 import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
+import { SyncPlanningService } from "./sync-planning-service";
+import { SyncExecutionService } from "./sync-execution-service";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
@@ -14,7 +16,15 @@ const portableStore = new PortableJsonStore(dataRoot);
 const tokenStore = new PortableTokenStore(path.join(dataRoot, "tokens"));
 const connectionStore = new ConnectionStore(portableStore);
 const settingsStore = new SettingsStore(portableStore);
+const mirrorStateStore = new MirrorStateStore(portableStore);
+const syncQueueStore = new SyncQueueStore(portableStore);
 const connectionService = new ConnectionService(connectionStore, tokenStore);
+const syncPlanningService = new SyncPlanningService(
+  connectionStore, tokenStore, settingsStore, mirrorStateStore, syncQueueStore
+);
+const syncExecutionService = new SyncExecutionService(
+  connectionStore, tokenStore, settingsStore, mirrorStateStore, syncQueueStore
+);
 
 if (!isDev) {
   app.setPath("userData", path.join(dataRoot, "electron"));
@@ -103,6 +113,14 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("connections:list", () => connectionService.list());
+  ipcMain.handle("connections:sync-preview", (_event, id: unknown) =>
+    syncPlanningService.prepare(requireString(id, "id"))
+  );
+  ipcMain.handle("connections:sync-execute", async (_event, id: unknown) => {
+    const result = await syncExecutionService.execute(requireString(id, "id"));
+    mainWindow?.webContents.send("connections:changed");
+    return result;
+  });
   ipcMain.handle("connections:validate-token", (_event, token: unknown) =>
     connectionService.validateToken(requireString(token, "token"))
   );
