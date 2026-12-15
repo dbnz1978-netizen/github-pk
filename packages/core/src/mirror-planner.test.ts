@@ -62,6 +62,35 @@ describe("mirror planner", () => {
     expect(plan.counts.metadataOnly).toBe(1);
   });
 
+  it("honors configured excluded extensions on both initial and incremental plans", () => {
+    const excluded = new Set([".log"]);
+    const initial = buildInitialLocalPriorityPlan(
+      snapshot("local", [file("notes.log")]), snapshot("remote", []), excluded
+    );
+    expect(initial.counts.upload).toBe(0);
+    expect(initial.counts.metadataOnly).toBe(1);
+    const incremental = buildIncrementalMirrorPlan(
+      snapshot("local", [file("notes.log")]), snapshot("remote", []), new Map(), excluded
+    );
+    expect(incremental.counts.upload).toBe(0);
+    expect(incremental.counts.metadataOnly).toBe(1);
+  });
+
+  it("starts transferring metadata-only files after their extension is removed from exclusions", () => {
+    const allowed = new Set([".log"]);
+    const localOnly = file("photo.jpg");
+    const remoteOnly = file("remote.jpg");
+    const baseline = new Map([
+      ["photo.jpg", { local: localOnly }],
+      ["remote.jpg", { remote: remoteOnly }]
+    ]);
+    const incremental = buildIncrementalMirrorPlan(
+      snapshot("local", [localOnly]), snapshot("remote", [remoteOnly]), baseline, allowed
+    );
+    expect(incremental.actions).toContainEqual({ type: "upload", path: "photo.jpg", replacesRemote: false });
+    expect(incremental.actions).toContainEqual({ type: "download", path: "remote.jpg", replacesLocal: false });
+  });
+
   it("does not transfer or delete unsupported symbolic-link paths", () => {
     const localLink = { ...file("shortcut"), unsupported: true };
     const remoteLink = { ...file("shortcut"), unsupported: true, gitObjectSha: "link-sha" };
@@ -97,6 +126,19 @@ describe("mirror planner", () => {
     );
     expect(plan.counts.conflicts).toBe(0);
     expect(plan.counts.metadataOnly).toBe(1);
+  });
+
+  it("reports the oversized side as the reason for metadata-only tracking", () => {
+    const localNow = file("data.bin", 10, "local");
+    const remoteBefore = file("data.bin", 10, "before");
+    const remoteNow = file("data.bin", 50 * 1024 * 1024 + 1, "remote");
+    const plan = buildIncrementalMirrorPlan(
+      snapshot("local", [localNow]), snapshot("remote", [remoteNow]),
+      new Map([["data.bin", { local: localNow, remote: remoteBefore }]])
+    );
+    expect(plan.actions).toContainEqual({
+      type: "metadata-only", path: "data.bin", reason: "too-large"
+    });
   });
 
   it("gives the local file priority when both sides changed since the baseline", () => {
