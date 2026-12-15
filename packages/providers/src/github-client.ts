@@ -65,11 +65,6 @@ interface CachedResponse {
   body: unknown;
 }
 
-interface SharedWriteQueue {
-  lastWriteAt: number;
-  tail: Promise<void>;
-}
-
 function readRateLimit(headers: Headers): GitHubRateLimit {
   const number = (name: string): number | undefined => {
     const raw = headers.get(name);
@@ -109,8 +104,6 @@ function isRateLimitResponse(error: GitHubApiError): boolean {
 }
 
 export class GitHubClient {
-  private static readonly tokenAccounts = new Map<string, string>();
-  private static readonly sharedWriteQueues = new Map<string, SharedWriteQueue>();
   private readonly cache = new Map<string, CachedResponse>();
   private readonly tokenFingerprint: string;
 
@@ -192,21 +185,6 @@ export class GitHubClient {
     }
   }
 
-  private async waitForWriteSlot(): Promise<void> {
-    const queue = this.getSharedWriteQueue();
-    let release!: () => void;
-    const previous = queue.tail;
-    queue.tail = new Promise<void>(resolve => { release = resolve; });
-    await previous;
-    try {
-      const wait = Math.max(0, this.writeIntervalMs - (Date.now() - queue.lastWriteAt));
-      if (wait > 0) await this.sleepImpl(wait);
-      queue.lastWriteAt = Date.now();
-    } finally {
-      release();
-    }
-  }
-
   private getRateLimitRetryDelay(error: GitHubApiError, retryAttempt: number): number | undefined {
     if (!isRateLimitResponse(error)) return undefined;
     const retryAfterDelay = error.rateLimit.retryAfterSeconds === undefined
@@ -232,32 +210,6 @@ export class GitHubClient {
     const user = await this.request<{ login: string; id: number }>("https://api.github.com/user");
     await sharedGitHubApiDispatcher.associate(this.tokenFingerprint, user.id);
     return user;
-  }
-
-  private associateTokenWithAccount(accountId: number): void {
-    const tokenKey = `token:${this.tokenFingerprint}`;
-    const accountKey = `account:${accountId}`;
-    const previous = GitHubClient.sharedWriteQueues.get(tokenKey);
-    let shared = GitHubClient.sharedWriteQueues.get(accountKey);
-    if (!shared) {
-      shared = { lastWriteAt: 0, tail: Promise.resolve() };
-      GitHubClient.sharedWriteQueues.set(accountKey, shared);
-    }
-    if (previous && previous !== shared) {
-      shared.lastWriteAt = Math.max(shared.lastWriteAt, previous.lastWriteAt);
-      shared.tail = Promise.all([shared.tail, previous.tail]).then(() => undefined);
-    }
-    GitHubClient.tokenAccounts.set(this.tokenFingerprint, accountKey);
-  }
-
-  private getSharedWriteQueue(): SharedWriteQueue {
-    const key = GitHubClient.tokenAccounts.get(this.tokenFingerprint) ?? `token:${this.tokenFingerprint}`;
-    let queue = GitHubClient.sharedWriteQueues.get(key);
-    if (!queue) {
-      queue = { lastWriteAt: 0, tail: Promise.resolve() };
-      GitHubClient.sharedWriteQueues.set(key, queue);
-    }
-    return queue;
   }
 
   async getRepository(owner: string, repo: string): Promise<GitHubRepository> {
