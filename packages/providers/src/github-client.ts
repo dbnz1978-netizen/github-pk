@@ -24,6 +24,7 @@ export interface GitHubRepository {
   default_branch: string;
   private: boolean;
   archived: boolean;
+  permissions?: { pull?: boolean; push?: boolean; admin?: boolean };
 }
 
 export interface GitHubTreeEntry {
