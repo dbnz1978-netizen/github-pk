@@ -24,6 +24,7 @@ export interface SyncPlanPreview {
   localFileCount: number;
   remoteFileCount: number;
   upload: number;
+  replaceRemote: number;
   download: number;
   deleteLocal: number;
   deleteRemote: number;
@@ -98,6 +99,7 @@ export class SyncPlanningService {
       localFileCount: localResult.snapshot.files.size,
       remoteFileCount: remoteResult.snapshot.files.size,
       upload: plan.counts.upload,
+      replaceRemote: plan.actions.filter(action => action.type === "upload" && action.replacesRemote).length,
       download: plan.counts.download,
       deleteLocal: plan.counts.deleteLocal,
       deleteRemote: plan.counts.deleteRemote,
