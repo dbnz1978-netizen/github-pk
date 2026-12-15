@@ -182,7 +182,16 @@ export class SyncExecutionService {
       const finalRemote = await client.getDefaultBranchTree(
         connection.owner, connection.repository, connection.branch
       );
-      const remoteSnapshot = createRemoteSnapshot(finalRemote.entries).snapshot;
+      const remoteEntries = finalRemote.entries.map(entry => {
+        if (entry.type === "tree") {
+          throw new Error("GitHub вернул каталог вместо записи файла при фиксации базового состояния.");
+        }
+        return {
+          path: entry.path, sha: entry.sha, size: entry.size,
+          mode: entry.mode, type: entry.type
+        };
+      });
+      const remoteSnapshot = createRemoteSnapshot(remoteEntries).snapshot;
       if (finalLocal.snapshot.complete && remoteSnapshot.complete) {
         await this.states.save(connectionId, {
           local: finalLocal.snapshot,
