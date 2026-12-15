@@ -160,7 +160,7 @@ export class GitHubApiDispatcher {
     };
     this.state[key] = {
       ...current,
-      secondaryBlockedUntil: Date.now() + Math.max(60, retryAfterSeconds ?? 60) * 1000,
+      secondaryBlockedUntil: Date.now() + Math.max(0, retryAfterSeconds ?? 60) * 1000,
       updatedAt: Date.now()
     };
     await this.persist();
