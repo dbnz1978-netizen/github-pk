@@ -2,14 +2,13 @@ import "./styles.css";
 import type { ConnectionRecord, DesktopApi } from "@github-pk/shared";
 
 declare global {
-  interface Window {
-    githubPk: DesktopApi;
-  }
+  interface Window { githubPk: DesktopApi; }
 }
 
 const version = document.querySelector<HTMLElement>("#app-version");
 const locationLabel = document.querySelector<HTMLElement>("#portable-location");
 const repositoryLink = document.querySelector<HTMLButtonElement>("#repository-link");
+const addButton = document.querySelector<HTMLButtonElement>("#add-connection");
 const emptyState = document.querySelector<HTMLElement>(".empty-state");
 const connectionList = document.querySelector<HTMLElement>("#connection-list");
 
@@ -51,6 +50,29 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
     description.textContent = connection.description;
     card.append(description);
   }
+
+  const actions = document.createElement("div");
+  actions.className = "connection-actions";
+  const edit = document.createElement("button");
+  edit.className = "secondary-button";
+  edit.textContent = "Редактировать";
+  edit.addEventListener("click", () => { void window.githubPk.openConnectionForm(connection.id); });
+  const remove = document.createElement("button");
+  remove.className = "secondary-button danger-button";
+  remove.textContent = "Удалить";
+  remove.addEventListener("click", async () => {
+    if (!window.confirm(`Удалить подключение «${connection.name}»? Локальные файлы и репозиторий GitHub останутся без изменений.`)) return;
+    remove.disabled = true;
+    try {
+      await window.githubPk.removeConnection(connection.id);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Не удалось удалить подключение.");
+    } finally {
+      remove.disabled = false;
+    }
+  });
+  actions.append(edit, remove);
+  card.append(actions);
   return card;
 }
 
@@ -58,12 +80,12 @@ async function renderConnections(): Promise<void> {
   if (!connectionList || !emptyState) return;
   try {
     const connections = await window.githubPk.listConnections();
-    connectionList.replaceChildren(...connections
+    const visible = connections
       .filter(connection => !connection.hidden)
-      .sort((a, b) => a.order - b.order)
-      .map(createConnectionCard));
-    connectionList.hidden = connections.filter(connection => !connection.hidden).length === 0;
-    emptyState.hidden = connectionList.hidden === false;
+      .sort((a, b) => a.order - b.order);
+    connectionList.replaceChildren(...visible.map(createConnectionCard));
+    connectionList.hidden = visible.length === 0;
+    emptyState.hidden = visible.length > 0;
   } catch {
     emptyState.hidden = false;
     const message = document.createElement("p");
@@ -85,8 +107,8 @@ async function initialize(): Promise<void> {
   }
 }
 
-repositoryLink?.addEventListener("click", () => {
-  void window.githubPk.openProjectRepository();
-});
+addButton?.addEventListener("click", () => { void window.githubPk.openConnectionForm(); });
+repositoryLink?.addEventListener("click", () => { void window.githubPk.openProjectRepository(); });
+window.githubPk.onConnectionsChanged(() => { void renderConnections(); });
 
 void initialize();
