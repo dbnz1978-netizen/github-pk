@@ -9,6 +9,7 @@ const version = document.querySelector<HTMLElement>("#app-version");
 const locationLabel = document.querySelector<HTMLElement>("#portable-location");
 const repositoryLink = document.querySelector<HTMLButtonElement>("#repository-link");
 const addButton = document.querySelector<HTMLButtonElement>("#add-connection");
+const settingsButton = document.querySelector<HTMLButtonElement>("#settings-button");
 const emptyState = document.querySelector<HTMLElement>(".empty-state");
 const connectionList = document.querySelector<HTMLElement>("#connection-list");
 
@@ -108,6 +109,7 @@ async function initialize(): Promise<void> {
 }
 
 addButton?.addEventListener("click", () => { void window.githubPk.openConnectionForm(); });
+settingsButton?.addEventListener("click", () => { void window.githubPk.openSettingsWindow(); });
 repositoryLink?.addEventListener("click", () => { void window.githubPk.openProjectRepository(); });
 window.githubPk.onConnectionsChanged(() => { void renderConnections(); });
 
