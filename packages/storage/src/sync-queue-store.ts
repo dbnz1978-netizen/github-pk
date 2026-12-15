@@ -61,11 +61,42 @@ function validateQueue(value: unknown): SyncQueueItem[] {
       || (item.lastError !== undefined && typeof item.lastError !== "string")) {
       throw new Error("Метаданные операции очереди имеют неверный формат.");
     }
+    const localFingerprint = validateLocalFingerprint(item.localFingerprint);
+    const remoteFingerprint = validateRemoteFingerprint(item.remoteFingerprint);
     ids.add(item.id); paths.add(item.path);
     return {
       id: item.id, type: item.type as SyncOperationType, path: item.path, size: item.size,
       state: item.state as "pending" | "in-progress", queuedAt: item.queuedAt, attempts: item.attempts,
+      ...(localFingerprint ? { localFingerprint } : {}),
+      ...(remoteFingerprint ? { remoteFingerprint } : {}),
       ...(item.lastError === undefined ? {} : { lastError: (item.lastError as string).slice(0, 500) })
     };
   });
+}
+
+function validateLocalFingerprint(value: unknown): SyncQueueItem["localFingerprint"] {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") throw new Error("Локальный отпечаток операции имеет неверный формат.");
+  const item = value as Record<string, unknown>;
+  if (typeof item.size !== "number" || !Number.isSafeInteger(item.size) || item.size < 0
+    || (item.modifiedAt !== undefined && (typeof item.modifiedAt !== "number" || !Number.isFinite(item.modifiedAt)))
+    || (item.contentHash !== undefined && (typeof item.contentHash !== "string" || !/^[a-f0-9]{64}$/i.test(item.contentHash)))) {
+    throw new Error("Локальный отпечаток операции содержит некорректные данные.");
+  }
+  return {
+    size: item.size,
+    ...(item.modifiedAt === undefined ? {} : { modifiedAt: item.modifiedAt as number }),
+    ...(item.contentHash === undefined ? {} : { contentHash: item.contentHash as string })
+  };
+}
+
+function validateRemoteFingerprint(value: unknown): SyncQueueItem["remoteFingerprint"] {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") throw new Error("Удалённый отпечаток операции имеет неверный формат.");
+  const item = value as Record<string, unknown>;
+  if (typeof item.size !== "number" || !Number.isSafeInteger(item.size) || item.size < 0
+    || typeof item.gitObjectSha !== "string" || !/^[a-f0-9]{40}$/i.test(item.gitObjectSha)) {
+    throw new Error("Удалённый отпечаток операции содержит некорректные данные.");
+  }
+  return { size: item.size, gitObjectSha: item.gitObjectSha };
 }
