@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   GitHubApiBudgetBlockedError,
@@ -112,9 +113,10 @@ describe("GitHub API dispatcher", () => {
   it("persists rate-limit response headers by authenticated account, not PAT", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
+    const fingerprint = createHash("sha256").update("pat-d").digest("hex");
     dispatcher.setPersistence(async () => ({}), save);
-    await dispatcher.associate("pat-d", 7003);
-    await dispatcher.execute("pat-d", "GET", "https://api.github.com/user", async () =>
+    await dispatcher.associate(fingerprint, 7003);
+    await dispatcher.execute(fingerprint, "GET", "https://api.github.com/user", async () =>
       new Response("{}", { headers: {
         "x-ratelimit-limit": "5000",
         "x-ratelimit-remaining": "4999",
@@ -127,7 +129,7 @@ describe("GitHub API dispatcher", () => {
     expect(save.mock.calls.at(-1)?.[0]).toMatchObject({
       "7003": { accountId: 7003, resources: { core: { remaining: 4999, limit: 5000 } } }
     });
-    await dispatcher.associate("pat-d", 7003);
+    await dispatcher.associate(fingerprint, 7003);
     await expect(dispatcher.getRateLimitBudgetForToken("pat-d")).resolves.toMatchObject({ remaining: 4999 });
   });
 });
