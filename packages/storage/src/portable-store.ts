@@ -25,7 +25,7 @@ export class PortableJsonStore {
   }
 
   async ensureDirectories(): Promise<void> {
-    for (const name of ["tokens", "connections", "settings", "logs", "updates", "snapshots", "queue"]) {
+    for (const name of ["tokens", "connections", "settings", "logs", "updates", "snapshots", "queue", "api"]) {
       await mkdir(this.resolve(name), { recursive: true });
     }
   }
