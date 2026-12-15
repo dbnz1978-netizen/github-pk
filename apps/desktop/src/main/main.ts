@@ -27,7 +27,7 @@ const syncExecutionService = new SyncExecutionService(
   connectionStore, tokenStore, settingsStore, mirrorStateStore, syncQueueStore
 );
 const syncRuntimeCoordinator = new SyncRuntimeCoordinator(
-  connectionStore, mirrorStateStore, settingsStore, syncPlanningService, syncExecutionService
+  connectionStore, mirrorStateStore, settingsStore, syncPlanningService, syncExecutionService, syncQueueStore
 );
 
 if (!isDev) {
