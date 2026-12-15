@@ -51,6 +51,8 @@
     }
   },
   "dependencies": {
-    "@github-pk/shared": "0.1.0"
+    "@github-pk/shared": "0.1.0",
+    "@github-pk/providers": "0.1.0",
+    "@github-pk/storage": "0.1.0"
   }
 }
