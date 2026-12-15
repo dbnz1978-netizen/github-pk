@@ -391,6 +391,11 @@ app.whenReady().then(async () => {
     await preparePortableFolders();
     registerIpc();
     await createWindow();
+    syncRuntimeCoordinator.setStatusListener(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("connections:changed");
+      }
+    });
     await syncRuntimeCoordinator.start();
   } catch (error) {
     console.error("GitHub PK startup failed:", error);
