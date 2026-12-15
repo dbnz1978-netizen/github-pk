@@ -164,6 +164,57 @@ export class GitHubClient {
     });
   }
 
+  async getRawBlobStream(owner: string, repo: string, sha: string): Promise<ReadableStream<Uint8Array>> {
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`;
+    const headers = new Headers({
+      Accept: "application/vnd.github.raw",
+      Authorization: `Bearer ${this.token}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    });
+    const response = await this.fetchImpl(url, { headers });
+    if (!response.ok) {
+      const text = await response.text();
+      let body: unknown;
+      try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
+      const message = typeof body === "object" && body !== null && "message" in body
+        ? String((body as { message: unknown }).message)
+        : `GitHub API request failed with HTTP ${response.status}`;
+      throw new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+    }
+    if (!response.body) throw new Error("GitHub вернул пустой поток содержимого файла.");
+    return response.body;
+  }
+
+  async createBlobFromStream(
+    owner: string,
+    repo: string,
+    source: AsyncIterable<Uint8Array>
+  ): Promise<{ sha: string }> {
+    const encoder = new TextEncoder();
+    const chunks = base64Chunks(source);
+    const iterator = (async function* () {
+      yield '{"content":"';
+      for await (const chunk of chunks) yield chunk;
+      yield '","encoding":"base64"}';
+    })();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const next = await iterator.next();
+          if (next.done) controller.close();
+          else controller.enqueue(encoder.encode(next.value));
+        } catch (error) {
+          controller.error(error);
+        }
+      },
+      async cancel() { await iterator.return(undefined); }
+    });
+    return this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs`,
+      { method: "POST", body, duplex: "half" } as RequestInit
+    );
+  }
+
   async getBlob(owner: string, repo: string, sha: string): Promise<GitHubBlob> {
     return this.request(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`
@@ -312,4 +363,16 @@ function validateGitPath(value: string): void {
     || /^[a-z]:/i.test(value) || value.split("/").some(part => !part || part === "." || part === "..")) {
     throw new Error("Git tree содержит небезопасный относительный путь.");
   }
+}
+
+async function* base64Chunks(source: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
+  let carry = Buffer.alloc(0);
+  for await (const value of source) {
+    const chunk = Buffer.from(value);
+    const combined = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+    const alignedLength = combined.length - (combined.length % 3);
+    if (alignedLength > 0) yield combined.subarray(0, alignedLength).toString("base64");
+    carry = Buffer.from(combined.subarray(alignedLength));
+  }
+  if (carry.length > 0) yield carry.toString("base64");
 }

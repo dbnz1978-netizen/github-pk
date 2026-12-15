@@ -68,6 +68,30 @@ describe("GitHub client", () => {
     expect(fetchMock.mock.calls[2]?.[0]).toBe("https://api.github.com/orgs/acme/repos");
   });
 
+  it("streams base64 JSON to GitHub without buffering the complete file", async () => {
+    let requestBody = "";
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const body = init?.body as ReadableStream<Uint8Array>;
+      const reader = body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        requestBody += decoder.decode(next.value, { stream: true });
+      }
+      requestBody += decoder.decode();
+      return response({ sha: "streamed-blob-sha" });
+    });
+    async function* source() {
+      yield new Uint8Array([97]);
+      yield new Uint8Array([98, 99]);
+      yield new Uint8Array([100, 101, 102, 103]);
+    }
+    const client = new GitHubClient("test-token", fetchMock, 0);
+    await expect(client.createBlobFromStream("owner", "repo", source())).resolves.toEqual({ sha: "streamed-blob-sha" });
+    expect(JSON.parse(requestBody)).toEqual({ content: Buffer.from("abcdefg").toString("base64"), encoding: "base64" });
+  });
+
   it("spaces GitHub write requests by the configured minimum interval", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => response({ sha: "blob-sha" }));
     const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
