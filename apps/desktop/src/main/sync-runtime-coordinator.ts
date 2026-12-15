@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import { lstat } from "node:fs/promises";
 import type { ConnectionRecord } from "@github-pk/shared";
 import { GitHubApiError, sharedGitHubApiDispatcher } from "@github-pk/providers";
-import { planPolling } from "@github-pk/core";
+import { planPolling, recoverInterruptedQueue } from "@github-pk/core";
 import {
   ConnectionStore,
   MirrorStateStore,
@@ -42,6 +42,7 @@ export class SyncRuntimeCoordinator {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
+    await this.recoverInterruptedQueues();
     await this.refreshConnections();
     await this.restartPolling();
   }
@@ -55,6 +56,16 @@ export class SyncRuntimeCoordinator {
     this.pendingRunIds.clear();
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
     this.debounceTimers.clear();
+  }
+
+  /** Reconcile durable in-progress markers left by a previous process before any new planning run. */
+  private async recoverInterruptedQueues(): Promise<void> {
+    const records = await this.connections.load();
+    for (const connection of records) {
+      const queue = await this.queues.load(connection.id);
+      if (!queue.some(item => item.state === "in-progress")) continue;
+      await this.queues.save(connection.id, recoverInterruptedQueue(queue));
+    }
   }
 
   async refreshConnections(): Promise<void> {

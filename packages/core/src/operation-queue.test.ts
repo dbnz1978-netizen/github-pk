@@ -53,6 +53,23 @@ describe("persistent sync queue rules", () => {
     }]);
   });
 
+
+  it("drops a recovered operation when a fresh plan proves it already completed", async () => {
+    const { recoverInterruptedQueue } = await import("./operation-queue.js");
+    const interrupted = {
+      id: "delete-local:gone.txt", type: "delete-local" as const, path: "gone.txt",
+      size: 0, state: "in-progress" as const, queuedAt: 1, attempts: 0
+    };
+    const recovered = recoverInterruptedQueue([interrupted]);
+    const empty: SideSnapshot = { side: "local", complete: true, capturedAt: 20, files: new Map() };
+    const remoteEmpty: SideSnapshot = { side: "remote", complete: true, capturedAt: 20, files: new Map() };
+    const noActions: MirrorPlan = {
+      actions: [],
+      counts: { upload: 0, download: 0, deleteLocal: 0, deleteRemote: 0, metadataOnly: 0, conflicts: 0 }
+    };
+    expect(reconcileSyncQueue(recovered, noActions, empty, remoteEmpty, 20)).toEqual([]);
+  });
+
   it("supports starting, retrying and completing an operation", () => {
     const item = { id: "upload:a.txt", type: "upload" as const, path: "a.txt", size: 20, state: "pending" as const, queuedAt: 1, attempts: 0 };
     const started = markOperationStarted([item], item.id);
