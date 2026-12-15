@@ -123,9 +123,13 @@ export class GitHubApiDispatcher {
       const remaining = number("x-ratelimit-remaining");
       const responseResource = response.headers.get("x-ratelimit-resource") ?? resource;
       const retryRaw = response.headers.get("retry-after");
-      const retry = retryRaw === null ? undefined : Number(retryRaw);
-      const isLimit = response.status === 429 || (response.status === 403 &&
-        (remaining === 0 || retryRaw !== null));
+      const retryNumber = retryRaw === null ? undefined : Number(retryRaw);
+      const retry = retryRaw === null ? undefined
+        : Number.isFinite(retryNumber) ? retryNumber
+          : Number.isFinite(Date.parse(retryRaw))
+            ? Math.max(0, Math.ceil((Date.parse(retryRaw) - Date.now()) / 1000))
+            : undefined;
+      const isLimit = response.status === 429 || (response.status === 403 && retryRaw !== null);
       const current = this.state[key] ?? {
         accountId: Number(key) || 0, resources: {}, lastWriteAt: 0, updatedAt: Date.now()
       };
