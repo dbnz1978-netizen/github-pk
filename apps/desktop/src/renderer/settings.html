@@ -40,6 +40,13 @@
           <div class="info-row"><span>Репозиторий проекта</span><button id="repository-link" type="button" class="text-button">Открыть GitHub ↗</button></div>
           <div class="info-row"><span>Папка приложения</span><button id="open-portable-folder" type="button" class="text-button">Открыть ↗</button></div>
           <div class="info-row"><span>Папка журналов</span><button id="open-logs-folder" type="button" class="text-button">Открыть ↗</button></div>
+          <h3 class="diagnostics-heading">Диагностика</h3>
+          <div class="diagnostics-actions">
+            <button id="run-diagnostics" type="button" class="secondary-button">Проверить работу приложения</button>
+            <button id="export-diagnostics" type="button" class="secondary-button" disabled>Экспорт отчёта в TXT</button>
+          </div>
+          <div id="diagnostics-state" class="hint" role="status" hidden></div>
+          <div id="diagnostics-report" class="diagnostics-report" hidden></div>
         </section>
         <div id="settings-error" class="form-error" role="alert" hidden></div>
         <div class="form-actions">

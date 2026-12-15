@@ -57,11 +57,36 @@ export interface SyncExecutionResult {
   deletedRemote: number;
 }
 
+export type DiagnosticsStatus = "success" | "warning" | "error";
+
+export interface DiagnosticsCheck {
+  id: string;
+  title: string;
+  status: DiagnosticsStatus;
+  message: string;
+  recommendation?: string;
+}
+
+export interface DiagnosticsSummary {
+  success: number;
+  warning: number;
+  error: number;
+}
+
+export interface DiagnosticsReport {
+  generatedAt: string;
+  appVersion: string;
+  summary: DiagnosticsSummary;
+  checks: DiagnosticsCheck[];
+}
+
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
   openPortableFolder(): Promise<void>;
   openLogsFolder(): Promise<void>;
+  runDiagnostics(): Promise<DiagnosticsReport>;
+  exportDiagnostics(): Promise<boolean>;
   listConnections(): Promise<ConnectionRecord[]>;
   previewSync(connectionId: string): Promise<SyncPlanPreview>;
   executeSync(connectionId: string): Promise<SyncExecutionResult>;

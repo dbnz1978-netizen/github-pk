@@ -125,6 +125,20 @@ footer { margin-top: auto; padding-top: 30px; display: flex; align-items: center
 .info-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: #aab1bd; font-size: 12px; }
 .info-row strong { color: #e1e5ec; font-size: 12px; font-weight: 600; }
 .settings-page .hint { margin: -5px 0 0; }
+.diagnostics-heading { margin: 4px 0 0; color: #dce1e9; font-size: 12px; font-weight: 600; }
+.diagnostics-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.diagnostics-report { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.diagnostics-summary { margin: 0; color: #c8d0dc; font-size: 12px; line-height: 1.5; }
+.diagnostic-check { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid #303744; border-radius: 9px; background: #1a1e27; }
+.diagnostic-check.success { border-color: #2f5b3c; }
+.diagnostic-check.warning { border-color: #6a5a2a; }
+.diagnostic-check.error { border-color: #6d3b40; }
+.diagnostic-check h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0; color: #e1e5ec; font-size: 12px; font-weight: 600; }
+.diagnostic-check p { margin: 0; color: #9aa3b1; font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
+.diagnostic-status { flex: 0 0 auto; font-size: 11px; font-weight: 500; }
+.diagnostic-status.success { color: #8bd2a0; }
+.diagnostic-status.warning { color: #e2c66d; }
+.diagnostic-status.error { color: #f19a9a; }
 @media (max-width: 620px) { .settings-page { padding: 22px 16px; } }
 
 .connection-tools { margin-top: 30px; display: flex; flex-direction: column; gap: 13px; }
