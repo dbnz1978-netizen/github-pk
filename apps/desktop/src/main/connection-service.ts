@@ -175,7 +175,11 @@ export class ConnectionService {
       throw new Error("Список порядка содержит неизвестное подключение.");
     }
     let cursor = 0;
-    const reordered = ordered.map(item => selected.has(item.id) ? ordered.find(record => record.id === ids[cursor++])! : item);
+    const reordered = ordered.map(item => {
+      if (!selected.has(item.id)) return item;
+      const nextId = ids[cursor++];
+      return ordered.find(record => record.id === nextId)!;
+    });
     await this.connections.save(reordered.map((item, index) => ({ ...item, order: index })));
   }
 
