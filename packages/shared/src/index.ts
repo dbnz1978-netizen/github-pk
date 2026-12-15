@@ -30,7 +30,7 @@ export interface DesktopApi {
   countFolderFiles(folderPath: string): Promise<number | null>;
   onConnectionsChanged(callback: () => void): () => void;
   getSettings(): Promise<AppSettings>;
-  saveSettings(settings: AppSettings): Promise<void>;
+  saveSettings(settings: AppSettings): Promise<AppSettings>;
   openSettingsWindow(): Promise<void>;
 }
 
