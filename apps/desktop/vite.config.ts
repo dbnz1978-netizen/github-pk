@@ -6,7 +6,13 @@ export default defineConfig({
   build: {
     outDir: "../../dist/renderer",
     emptyOutDir: false,
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: "src/renderer/index.html",
+        connectionForm: "src/renderer/connection-form.html"
+      }
+    }
   },
   server: { strictPort: true, port: 5173 }
 });
