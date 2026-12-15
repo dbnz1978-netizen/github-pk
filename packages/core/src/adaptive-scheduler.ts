@@ -111,9 +111,11 @@ export function planPolling(
   if (selected.length > 0) {
     const selectedIds = new Set(selected.map(item => item.connection.id));
     const nextUnselected = ordered.filter(item => !selectedIds.has(item.connection.id));
-    const nextWakeAt = nextUnselected.length
-      ? Math.min(...nextUnselected.map(item => item.dueAt))
-      : nextBlockedWake;
+    const wakeCandidates = [
+      ...nextUnselected.map(item => item.dueAt),
+      ...(nextBlockedWake === undefined ? [] : [nextBlockedWake])
+    ];
+    const nextWakeAt = wakeCandidates.length ? Math.min(...wakeCandidates) : undefined;
     return {
       selectedConnectionIds: selected.map(item => item.connection.id),
       ...(nextWakeAt === undefined ? {} : { nextWakeAt }),
