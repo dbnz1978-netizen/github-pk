@@ -133,6 +133,7 @@ function registerIpc(): void {
     }
     const result = await connectionService.setEnabled(connectionId, enabled);
     await syncRuntimeCoordinator.refreshConnections();
+    await syncRuntimeCoordinator.restartPolling();
     mainWindow?.webContents.send("connections:changed");
     return result;
   });
