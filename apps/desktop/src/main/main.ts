@@ -102,10 +102,13 @@ function registerIpc(): void {
     openConnectionForm(id === undefined ? undefined : requireString(id, "id"));
   });
   ipcMain.handle("connections:choose-folder", async () => {
-    const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+    const options = {
       title: "Выберите существующую локальную папку",
-      properties: ["openDirectory"]
-    });
+      properties: ["openDirectory"] as Array<"openDirectory">
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });
   ipcMain.handle("connections:count-folder-files", (_event, folderPath: unknown) =>
