@@ -55,6 +55,7 @@ export class GitHubApiDispatcher {
   async associate(tokenFingerprint: string, accountId: number): Promise<void> {
     await this.ready;
     const accountKey = String(accountId);
+    if (this.tokenAccounts.get(tokenFingerprint) === accountKey) return;
     const tokenKey = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
     const previousQueue = this.queues.get(tokenKey);
     let queue = this.queues.get(accountKey);
