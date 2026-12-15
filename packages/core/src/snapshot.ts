@@ -7,6 +7,7 @@ export interface SnapshotFile {
   modifiedAt?: number;
   contentHash?: string;
   gitObjectSha?: string;
+  unsupported?: boolean;
 }
 
 export interface SideSnapshot {
@@ -30,5 +31,6 @@ export function sameFileState(a: SnapshotFile | undefined, b: SnapshotFile | und
     && a.extension.toLowerCase() === b.extension.toLowerCase()
     && a.modifiedAt === b.modifiedAt
     && a.contentHash === b.contentHash
-    && a.gitObjectSha === b.gitObjectSha;
+    && a.gitObjectSha === b.gitObjectSha
+    && a.unsupported === b.unsupported;
 }

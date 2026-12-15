@@ -26,6 +26,17 @@ describe("remote snapshot metadata", () => {
     expect(result.issues).toHaveLength(2);
   });
 
+  it("tracks symbolic links as unsupported metadata without making the whole snapshot incomplete", () => {
+    const result = createRemoteSnapshot([
+      { path: "shortcut", sha: "link-sha", mode: "120000" },
+      { path: "submodule", sha: "commit-sha", type: "commit" }
+    ]);
+    expect(result.snapshot.complete).toBe(true);
+    expect(result.snapshot.files.get("shortcut")?.unsupported).toBe(true);
+    expect(result.snapshot.files.get("submodule")?.unsupported).toBe(true);
+    expect(result.issues).toHaveLength(2);
+  });
+
   it("rejects duplicate paths as an incomplete snapshot", () => {
     const result = createRemoteSnapshot([
       { path: "same.txt", size: 1, sha: "a" },

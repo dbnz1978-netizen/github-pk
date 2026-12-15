@@ -156,7 +156,7 @@ export class GitHubClient {
       for (const entry of tree.tree) {
         const entryPath = current.prefix ? `${current.prefix}/${entry.path}` : entry.path;
         if (entry.type === "tree") pending.push({ sha: entry.sha, prefix: entryPath });
-        else if (entry.type === "blob") files.push({ ...entry, path: entryPath });
+        else if (entry.type === "blob" || entry.type === "commit") files.push({ ...entry, path: entryPath });
       }
     }
     return files;
@@ -175,7 +175,7 @@ export class GitHubClient {
 
     const entries = tree.truncated
       ? await this.collectTreeRecursively(owner, repo, tree.sha)
-      : tree.tree.filter(entry => entry.type === "blob");
+      : tree.tree.filter(entry => entry.type !== "tree");
 
     return { sha: tree.sha, entries };
   }

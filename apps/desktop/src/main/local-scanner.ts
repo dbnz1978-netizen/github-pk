@@ -64,8 +64,18 @@ export async function scanLocalFolder(
         const relative = relativePath(root, absolutePath);
 
         if (entry.isSymbolicLink()) {
-          complete = false;
-          issues.push({ path: relative, message: "Символические ссылки и точки повторной обработки не обходятся." });
+          const linkInfo = await lstat(absolutePath).catch(error => {
+            complete = false;
+            issues.push({ path: relative, message: safeError(error) });
+            return null;
+          });
+          if (linkInfo) {
+            files.set(relative, {
+              path: relative, size: linkInfo.size, extension: getFileExtension(relative),
+              modifiedAt: linkInfo.mtimeMs, unsupported: true
+            });
+            issues.push({ path: relative, message: "Символические ссылки и точки повторной обработки не обходятся." });
+          }
           continue;
         }
         if (entry.isDirectory()) {
@@ -74,9 +84,17 @@ export async function scanLocalFolder(
             issues.push({ path: relative, message: safeError(error) });
             return null;
           });
-          if (!childInfo || !childInfo.isDirectory() || childInfo.isSymbolicLink()) {
+          if (childInfo?.isSymbolicLink()) {
+            files.set(relative, {
+              path: relative, size: childInfo.size, extension: getFileExtension(relative),
+              modifiedAt: childInfo.mtimeMs, unsupported: true
+            });
+            issues.push({ path: relative, message: "Junction point или символическая ссылка не обходится." });
+            continue;
+          }
+          if (!childInfo || !childInfo.isDirectory()) {
             complete = false;
-            issues.push({ path: relative, message: "Вложенная папка стала ссылкой или недоступна." });
+            issues.push({ path: relative, message: "Вложенная папка недоступна или изменила тип." });
             continue;
           }
           pendingDirectories.push(absolutePath);
@@ -102,7 +120,15 @@ export async function scanLocalFolder(
           issues.push({ path: relative, message: safeError(error) });
           return null;
         });
-        if (!before || before.isSymbolicLink() || !before.isFile()) {
+        if (before?.isSymbolicLink()) {
+          files.set(relative, {
+            path: relative, size: before.size, extension: getFileExtension(relative),
+            modifiedAt: before.mtimeMs, unsupported: true
+          });
+          issues.push({ path: relative, message: "Файл стал символической ссылкой во время сканирования; ссылка не обходится." });
+          continue;
+        }
+        if (!before || !before.isFile()) {
           complete = false;
           issues.push({ path: relative, message: "Файл изменился во время сканирования; снимок неполный." });
           continue;

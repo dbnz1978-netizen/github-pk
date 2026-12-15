@@ -53,6 +53,20 @@ describe("mirror planner", () => {
     expect(plan.counts.metadataOnly).toBe(1);
   });
 
+  it("does not transfer or delete unsupported symbolic-link paths", () => {
+    const localLink = { ...file("shortcut"), unsupported: true };
+    const remoteLink = { ...file("shortcut"), unsupported: true, gitObjectSha: "link-sha" };
+    const initial = buildInitialLocalPriorityPlan(
+      snapshot("local", [file("shortcut")]), snapshot("remote", [remoteLink])
+    );
+    expect(initial.actions).toEqual([]);
+    const baseline = new Map([["shortcut", { local: localLink, remote: remoteLink }]]);
+    const incremental = buildIncrementalMirrorPlan(
+      snapshot("local", []), snapshot("remote", [remoteLink]), baseline
+    );
+    expect(incremental.actions).toEqual([]);
+  });
+
   it("detects concurrent edits rather than silently overwriting either side", () => {
     const old = file("same.txt", 10, "old");
     const baseline = new Map([["same.txt", { local: old, remote: old }]]);

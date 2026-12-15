@@ -56,4 +56,22 @@ describe("GitHub client", () => {
     await expect(client.getDefaultBranchTree("owner", "repo", "main"))
       .resolves.toMatchObject({ sha: "tree-sha", entries: [{ path: "readme.md" }] });
   });
+
+  it("preserves nested paths when walking a truncated tree", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ object: { sha: "ref-sha" } }))
+      .mockResolvedValueOnce(response({ tree: { sha: "commit-tree-sha" } }))
+      .mockResolvedValueOnce(response({ sha: "tree-sha", truncated: true, tree: [] }))
+      .mockResolvedValueOnce(response({
+        sha: "tree-sha", truncated: false,
+        tree: [{ path: "src", mode: "040000", type: "tree", sha: "src-tree" }]
+      }))
+      .mockResolvedValueOnce(response({
+        sha: "src-tree", truncated: false,
+        tree: [{ path: "index.ts", mode: "100644", type: "blob", sha: "blob-sha", size: 12 }]
+      }));
+    const client = new GitHubClient("test-token", fetchMock);
+    await expect(client.getDefaultBranchTree("owner", "repo", "main"))
+      .resolves.toMatchObject({ entries: [{ path: "src/index.ts" }] });
+  });
 });

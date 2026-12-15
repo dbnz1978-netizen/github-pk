@@ -55,11 +55,14 @@ export function buildInitialLocalPriorityPlan(
   const actions: MirrorAction[] = [];
 
   for (const [filePath, remoteFile] of remote.files) {
-    if (!local.files.has(filePath)) actions.push({ type: "delete-remote", path: filePath });
-    else if (!transferAllowed(remoteFile)) actions.push(metadataAction(local.files.get(filePath)!));
+    const localFile = local.files.get(filePath);
+    if (remoteFile.unsupported || localFile?.unsupported) continue;
+    if (!localFile) actions.push({ type: "delete-remote", path: filePath });
+    else if (!transferAllowed(remoteFile)) actions.push(metadataAction(localFile));
   }
 
   for (const [filePath, localFile] of local.files) {
+    if (localFile.unsupported || remote.files.get(filePath)?.unsupported) continue;
     if (!transferAllowed(localFile)) {
       if (!remote.files.has(filePath)) actions.push(metadataAction(localFile));
       continue;
@@ -83,6 +86,7 @@ export function buildIncrementalMirrorPlan(
     const localNow = local.files.get(filePath);
     const remoteNow = remote.files.get(filePath);
     const base: FileBaseline = baseline.get(filePath) ?? {};
+    if (localNow?.unsupported || remoteNow?.unsupported || base.local?.unsupported || base.remote?.unsupported) continue;
     const localChanged = fingerprintChanged(localNow, base.local);
     const remoteChanged = fingerprintChanged(remoteNow, base.remote);
 
