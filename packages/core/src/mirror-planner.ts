@@ -99,7 +99,7 @@ export function buildIncrementalMirrorPlan(
         continue;
       }
       if (localChanged && remoteChanged) {
-        actions.push({ type: "conflict", path: filePath, reason: "both-sides-changed" });
+        actions.push({ type: "upload", path: filePath, replacesRemote: true });
       } else if (localChanged) {
         actions.push(transferAllowed(localNow)
           ? { type: "upload", path: filePath, replacesRemote: true }
@@ -131,13 +131,11 @@ export function buildIncrementalMirrorPlan(
 
     if (!localNow && remoteNow) {
       if (!base.local) {
-        if (!base.remote && transferAllowed(remoteNow)) {
+        if ((!base.remote || remoteChanged) && transferAllowed(remoteNow)) {
           actions.push({ type: "download", path: filePath, replacesLocal: false });
-        } else if (!base.remote) {
+        } else if (!base.remote || remoteChanged) {
           actions.push(metadataAction(remoteNow));
         }
-      } else if (remoteChanged) {
-        actions.push({ type: "conflict", path: filePath, reason: "remote-changed-after-local-delete" });
       } else {
         actions.push({ type: "delete-remote", path: filePath });
       }

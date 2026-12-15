@@ -99,13 +99,34 @@ describe("mirror planner", () => {
     expect(plan.counts.metadataOnly).toBe(1);
   });
 
-  it("detects concurrent edits rather than silently overwriting either side", () => {
+  it("gives the local file priority when both sides changed since the baseline", () => {
     const old = file("same.txt", 10, "old");
     const baseline = new Map([["same.txt", { local: old, remote: old }]]);
     const plan = buildIncrementalMirrorPlan(
       snapshot("local", [file("same.txt", 11, "local")]),
       snapshot("remote", [file("same.txt", 12, "remote")]), baseline
     );
-    expect(plan.counts.conflicts).toBe(1);
+    expect(plan.counts.conflicts).toBe(0);
+    expect(plan.actions).toContainEqual({ type: "upload", path: "same.txt", replacesRemote: true });
+  });
+
+  it("keeps local deletion authoritative when the remote copy changed concurrently", () => {
+    const old = file("deleted.txt", 10, "old");
+    const remoteChanged = file("deleted.txt", 11, "remote-new");
+    const baseline = new Map([["deleted.txt", { local: old, remote: old }]]);
+    const plan = buildIncrementalMirrorPlan(
+      snapshot("local", []), snapshot("remote", [remoteChanged]), baseline
+    );
+    expect(plan.actions).toContainEqual({ type: "delete-remote", path: "deleted.txt" });
+  });
+
+  it("downloads a changed remote-only file that has never had a local counterpart", () => {
+    const oldRemote = file("remote-only.txt", 10, "old");
+    const changedRemote = file("remote-only.txt", 12, "new");
+    const baseline = new Map([["remote-only.txt", { remote: oldRemote }]]);
+    const plan = buildIncrementalMirrorPlan(
+      snapshot("local", []), snapshot("remote", [changedRemote]), baseline
+    );
+    expect(plan.actions).toContainEqual({ type: "download", path: "remote-only.txt", replacesLocal: false });
   });
 });
