@@ -145,7 +145,19 @@ function registerIpc(): void {
     return result;
   });
   ipcMain.handle("connections:update", async (_event, id: unknown, changes: unknown) => {
-    const result = await connectionService.update(requireString(id, "id"), parsePartialDraft(changes));
+    const connectionId = requireString(id, "id");
+    const before = (await connectionService.list()).find(item => item.id === connectionId);
+    let result = await connectionService.update(connectionId, parsePartialDraft(changes));
+    if (before && (
+      before.localPath !== result.localPath
+      || before.owner.toLowerCase() !== result.owner.toLowerCase()
+      || before.repository.toLowerCase() !== result.repository.toLowerCase()
+      || before.branch.toLowerCase() !== result.branch.toLowerCase()
+    )) {
+      await mirrorStateStore.delete(connectionId);
+      await syncQueueStore.delete(connectionId);
+      result = await connectionService.setEnabled(connectionId, false);
+    }
     await syncRuntimeCoordinator.refreshConnections();
     mainWindow?.webContents.send("connections:changed");
     return result;
@@ -168,7 +180,10 @@ function registerIpc(): void {
     mainWindow?.webContents.send("connections:changed");
   });
   ipcMain.handle("connections:remove", async (_event, id: unknown) => {
-    await connectionService.remove(requireString(id, "id"));
+    const connectionId = requireString(id, "id");
+    await connectionService.remove(connectionId);
+    await mirrorStateStore.delete(connectionId);
+    await syncQueueStore.delete(connectionId);
     await syncRuntimeCoordinator.refreshConnections();
     mainWindow?.webContents.send("connections:changed");
   });
