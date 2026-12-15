@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -73,6 +73,52 @@ describe("sync execution service", () => {
     expect(client.createBlobFromStream).toHaveBeenCalledOnce();
     expect(client.publishBatch).toHaveBeenCalledOnce();
     expect(saves.at(-1)).toEqual([]);
+    expect(stateSave).toHaveBeenCalledOnce();
+  });
+
+  it("downloads a remote blob atomically and verifies its Git object hash", async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "github-pk-download-"));
+    const remoteContent = "remote content";
+    const remoteSize = Buffer.byteLength(remoteContent);
+    const remoteBlobSha = createHash("sha1")
+      .update(Buffer.from(`blob ${remoteSize}\\0`, "utf8"))
+      .update(remoteContent)
+      .digest("hex");
+    const remoteTree: GitHubTreeSnapshot = {
+      sha: "tree-remote", commitSha: "head-remote",
+      entries: [{ path: "folder/remote.txt", mode: "100644", type: "blob", sha: remoteBlobSha, size: remoteSize }]
+    };
+    const queue: SyncQueueItem[] = [{
+      id: "download:folder/remote.txt", type: "download", path: "folder/remote.txt",
+      size: remoteSize, remoteFingerprint: { size: remoteSize, gitObjectSha: remoteBlobSha },
+      state: "pending", queuedAt: 1, attempts: 0
+    }];
+    const stateSave = vi.fn(async () => undefined);
+    const client = {
+      getDefaultBranchTree: vi.fn(async () => remoteTree),
+      getRawBlobStream: vi.fn(async () => new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(remoteContent));
+          controller.close();
+        }
+      }))
+    } as unknown as GitHubClient;
+    const service = new SyncExecutionService(
+      { load: async () => [connection(root)] } as unknown as ConnectionStore,
+      { read: async () => "token" } as unknown as PortableTokenStore,
+      { load: async () => DEFAULT_APP_SETTINGS } as unknown as SettingsStore,
+      { save: stateSave } as unknown as MirrorStateStore,
+      {
+        load: async () => queue,
+        save: vi.fn(async () => undefined)
+      } as unknown as SyncQueueStore,
+      () => client
+    );
+
+    const result = await service.execute("connection-1");
+    expect(result).toMatchObject({ completed: 1, remaining: 0, downloaded: 1 });
+    expect(await readFile(path.join(root, "folder", "remote.txt"), "utf8")).toBe(remoteContent);
+    expect(client.getRawBlobStream).toHaveBeenCalledOnce();
     expect(stateSave).toHaveBeenCalledOnce();
   });
 
