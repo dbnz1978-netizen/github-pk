@@ -9,5 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "main": "dist/portable-store.js",
-  "types": "dist/portable-store.d.ts"
+  "types": "dist/portable-store.d.ts",
+  "dependencies": {
+    "@github-pk/shared": "0.1.0"
+  }
 }
