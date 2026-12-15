@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
@@ -9,10 +10,10 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       input: {
-        main: "index.html",
-        connectionForm: "connection-form.html",
-        settings: "settings.html",
-        help: "help.html"
+        main: resolve(__dirname, "src/renderer/index.html"),
+        connectionForm: resolve(__dirname, "src/renderer/connection-form.html"),
+        settings: resolve(__dirname, "src/renderer/settings.html"),
+        help: resolve(__dirname, "src/renderer/help.html")
       }
     }
   },
