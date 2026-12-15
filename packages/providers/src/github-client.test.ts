@@ -10,10 +10,9 @@ describe("GitHub client", () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response({ login: "tester", id: 7 }));
     const client = new GitHubClient("ghp-test-token", fetchMock);
     await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
-    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
-      Authorization: "Bearer ghp-test-token",
-      Accept: "application/vnd.github+json"
-    });
+    const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer ghp-test-token");
+    expect(headers.get("Accept")).toBe("application/vnd.github+json");
   });
 
   it("exposes rate limit headers without exposing the token in errors", async () => {
@@ -40,7 +39,8 @@ describe("GitHub client", () => {
     const client = new GitHubClient("test-token", fetchMock);
     await client.validateToken();
     await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
-    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ "If-None-Match": '"user-v1"' });
+    const headers = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
+    expect(headers.get("If-None-Match")).toBe('"user-v1"');
   });
 
   it("falls back to a complete non-recursive tree walk when the recursive tree is truncated", async () => {
