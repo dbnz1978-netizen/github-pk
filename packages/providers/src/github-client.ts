@@ -139,7 +139,7 @@ export class GitHubClient {
       }
 
       if (method !== "GET") await this.waitForWriteSlot();
-      const response = await this.fetchImpl(url, { ...init, headers });
+      const response = await sharedGitHubApiDispatcher.execute(this.tokenFingerprint, method, url, () => this.fetchImpl(url, { ...init, headers }));
       if (response.status === 304) {
         if (!cached) throw new Error("GitHub returned 304 without a cached response.");
         return cached.body as T;
@@ -213,7 +213,7 @@ export class GitHubClient {
 
   async validateToken(): Promise<{ login: string; id: number }> {
     const user = await this.request<{ login: string; id: number }>("https://api.github.com/user");
-    this.associateTokenWithAccount(user.id);
+    await sharedGitHubApiDispatcher.associate(this.tokenFingerprint, user.id);
     return user;
   }
 
@@ -274,7 +274,7 @@ export class GitHubClient {
     });
     let retryAttempt = 0;
     while (true) {
-      const response = await this.fetchImpl(url, { headers });
+      const response = await sharedGitHubApiDispatcher.execute(this.tokenFingerprint, "GET", url, () => this.fetchImpl(url, { headers }));
       if (response.ok) {
         if (!response.body) throw new Error("GitHub вернул пустой поток содержимого файла.");
         return response.body;
