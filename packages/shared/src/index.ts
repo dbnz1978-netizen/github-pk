@@ -12,3 +12,50 @@ export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
 }
+
+export type ConnectionRuntimeStatus =
+  | "starting" | "working" | "paused" | "error" | "disabled" | "folder-unavailable";
+
+export interface ConnectionRecord {
+  id: string;
+  name: string;
+  description: string;
+  owner: string;
+  repository: string;
+  branch: string;
+  localPath: string;
+  tokenId: string;
+  enabled: boolean;
+  hidden: boolean;
+  notificationsEnabled: boolean;
+  collapsed: boolean;
+  order: number;
+  runtimeStatus: ConnectionRuntimeStatus;
+}
+
+export interface AppSettings {
+  schemaVersion: number;
+  githubPollIntervalSeconds: 5 | 10 | 15 | 30;
+  speechNotificationsEnabled: boolean;
+  windowsNotificationsEnabled: boolean;
+  doNotDisturb: boolean;
+  launchAtWindowsStartup: boolean;
+  minimizeToTray: boolean;
+  excludedExtensions: string[];
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  schemaVersion: 1,
+  githubPollIntervalSeconds: 30,
+  speechNotificationsEnabled: true,
+  windowsNotificationsEnabled: true,
+  doNotDisturb: false,
+  launchAtWindowsStartup: false,
+  minimizeToTray: false,
+  excludedExtensions: [
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".svg",
+    ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".webm",
+    ".mp3", ".wav", ".flac", ".aac", ".ogg",
+    ".zip", ".rar", ".7z", ".iso"
+  ]
+};
