@@ -308,7 +308,7 @@ export class GitHubClient {
 }
 
 function validateGitPath(value: string): void {
-  if (!value || value.startsWith("/") || value.includes("\\\\")
+  if (!value || value.startsWith("/") || value.includes("\\")
     || /^[a-z]:/i.test(value) || value.split("/").some(part => !part || part === "." || part === "..")) {
     throw new Error("Git tree содержит небезопасный относительный путь.");
   }

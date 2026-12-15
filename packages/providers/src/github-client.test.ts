@@ -68,6 +68,17 @@ describe("GitHub client", () => {
     expect(fetchMock.mock.calls[2]?.[0]).toBe("https://api.github.com/orgs/acme/repos");
   });
 
+  it("spaces GitHub write requests by the configured minimum interval", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response({ sha: "blob-sha" }));
+    const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const client = new GitHubClient("test-token", fetchMock, 1000, sleepMock);
+    await client.createBlob("owner", "repo", "YQ==");
+    await client.createBlob("owner", "repo", "Yg==");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sleepMock).toHaveBeenCalledTimes(1);
+    expect(sleepMock.mock.calls[0]?.[0]).toBeGreaterThan(0);
+  });
+
   it("publishes one batch as a non-forced Git commit and checks branch head twice", async () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ object: { sha: "head-sha" } }))
