@@ -36,7 +36,7 @@ describe("sync execution service", () => {
     const stateSave = vi.fn(async () => undefined);
     const remoteBefore: GitHubTreeSnapshot = { sha: "tree-before", commitSha: "head-before", entries: [] };
     const expectedBlobSha = createHash("sha1")
-      .update(Buffer.from("blob 14\\0", "utf8"))
+      .update(Buffer.from("blob 14\0", "utf8"))
       .update("new local file")
       .digest("hex");
     const remoteAfter: GitHubTreeSnapshot = {
