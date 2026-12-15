@@ -34,6 +34,7 @@ export interface SyncPlanPreview {
   localFileCount: number;
   remoteFileCount: number;
   upload: number;
+  replaceRemote: number;
   download: number;
   deleteLocal: number;
   deleteRemote: number;
