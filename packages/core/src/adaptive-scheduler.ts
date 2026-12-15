@@ -6,6 +6,7 @@ export interface ScheduledConnection {
   paused: boolean;
   pendingOperations: number;
   lastCheckedAt?: number;
+  rateLimit?: RateLimitBudget;
 }
 
 export interface RateLimitBudget {
@@ -54,21 +55,45 @@ export function planPolling(
   const active = connections.filter(connection => connection.enabled && !connection.paused);
   if (active.length === 0) return { selectedConnectionIds: [], deferredReason: "no-enabled-connections" };
 
-  const budget = options.rateLimit;
-  const resetAt = budget?.resetAt ? budget.resetAt * 1000 : undefined;
-  const retryAt = budget?.retryAfterSeconds ? options.now + budget.retryAfterSeconds * 1000 : undefined;
-  const blockedUntil = Math.max(budget?.blockedUntil ?? 0, retryAt ?? 0,
-    budget?.remaining === 0 ? resetAt ?? 0 : 0);
-  if (blockedUntil > options.now) {
-    return { selectedConnectionIds: [], nextWakeAt: blockedUntil, deferredReason: "rate-limit" };
+  const globalBudget = options.rateLimit;
+  const globalResetAt = globalBudget?.resetAt ? globalBudget.resetAt * 1000 : undefined;
+  const globalRetryAt = globalBudget?.retryAfterSeconds
+    ? options.now + globalBudget.retryAfterSeconds * 1000 : undefined;
+  const globalBlockedUntil = Math.max(globalBudget?.blockedUntil ?? 0, globalRetryAt ?? 0,
+    globalBudget?.remaining === 0 ? globalResetAt ?? 0 : 0);
+  if (globalBlockedUntil > options.now) {
+    return { selectedConnectionIds: [], nextWakeAt: globalBlockedUntil, deferredReason: "rate-limit" };
+  }
+
+  const connectionBlockedUntil = (connection: ScheduledConnection): number => {
+    const budget = connection.rateLimit;
+    const resetAt = budget?.resetAt ? budget.resetAt * 1000 : undefined;
+    const retryAt = budget?.retryAfterSeconds
+      ? options.now + budget.retryAfterSeconds * 1000 : undefined;
+    return Math.max(budget?.blockedUntil ?? 0, retryAt ?? 0,
+      budget?.remaining === 0 ? resetAt ?? 0 : 0);
+  };
+  const blocked = active.map(connection => connectionBlockedUntil(connection))
+    .filter(until => until > options.now);
+  const nextBlockedWake = blocked.length ? Math.min(...blocked) : undefined;
+  const eligible = active.filter(connection => connectionBlockedUntil(connection) <= options.now);
+  if (eligible.length === 0) {
+    return {
+      selectedConnectionIds: [],
+      ...(nextBlockedWake === undefined ? {} : { nextWakeAt: nextBlockedWake }),
+      deferredReason: "rate-limit"
+    };
   }
 
   const totalPending = active.reduce((sum, connection) => sum + connection.pendingOperations, 0);
+  const remainingValues = eligible.map(connection => connection.rateLimit?.remaining)
+    .filter((value): value is number => value !== undefined);
+  const remaining = globalBudget?.remaining ?? (remainingValues.length ? Math.min(...remainingValues) : undefined);
   const intervalMs = adaptiveInterval(
-    options.intervalSeconds, active.length, totalPending, budget?.remaining
+    options.intervalSeconds, active.length, totalPending, remaining
   ) * 1000;
 
-  const ordered = active
+  const ordered = eligible
     .map((connection, index) => {
       const staggerMs = Math.floor((index / active.length) * intervalMs);
       const firstCheckAt = options.now + staggerMs;
@@ -88,16 +113,18 @@ export function planPolling(
     const nextUnselected = ordered.filter(item => !selectedIds.has(item.connection.id));
     const nextWakeAt = nextUnselected.length
       ? Math.min(...nextUnselected.map(item => item.dueAt))
-      : undefined;
+      : nextBlockedWake;
     return {
       selectedConnectionIds: selected.map(item => item.connection.id),
       ...(nextWakeAt === undefined ? {} : { nextWakeAt }),
-      ...(due.length > selected.length ? { deferredReason: "parallel-capacity" as const } : {})
+      ...(due.length > selected.length ? { deferredReason: "parallel-capacity" as const }
+        : nextBlockedWake !== undefined ? { deferredReason: "rate-limit" as const } : {})
     };
   }
 
   return {
     selectedConnectionIds: [],
-    nextWakeAt: Math.min(...ordered.map(item => item.dueAt))
+    nextWakeAt: Math.min(...ordered.map(item => item.dueAt), nextBlockedWake ?? Number.POSITIVE_INFINITY),
+    ...(nextBlockedWake !== undefined ? { deferredReason: "rate-limit" as const } : {})
   };
 }
