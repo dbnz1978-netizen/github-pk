@@ -20,6 +20,7 @@ export class SyncRuntimeCoordinator {
   private readonly watchers = new Map<string, WatchedConnection>();
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly running = new Set<string>();
+  private readonly pendingRunIds = new Set<string>();
   private readonly lastCheckedAt = new Map<string, number>();
   private pollTimer: NodeJS.Timeout | undefined;
   private pollBusy = false;
@@ -49,6 +50,7 @@ export class SyncRuntimeCoordinator {
     this.pollTimer = undefined;
     for (const watcher of this.watchers.values()) watcher.watcher.close();
     this.watchers.clear();
+    this.pendingRunIds.clear();
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
     this.debounceTimers.clear();
   }
@@ -119,12 +121,10 @@ export class SyncRuntimeCoordinator {
       const schedule = planPolling(scheduled, {
         now,
         intervalSeconds: settings.githubPollIntervalSeconds,
-        maxConcurrent: 1,
+        maxConcurrent: 5,
         ...(this.rateLimitBudget ? { rateLimit: this.rateLimitBudget } : {})
       });
-      for (const connectionId of schedule.selectedConnectionIds) {
-        await this.runConnection(connectionId);
-      }
+      await Promise.all(schedule.selectedConnectionIds.map(connectionId => this.runConnection(connectionId)));
       const fallbackWake = Date.now() + settings.githubPollIntervalSeconds * 1000;
       nextDelay = Math.max(250, (schedule.nextWakeAt ?? fallbackWake) - Date.now());
     } catch {
@@ -162,7 +162,11 @@ export class SyncRuntimeCoordinator {
   }
 
   private async runConnection(connectionId: string): Promise<void> {
-    if (!this.started || this.running.has(connectionId)) return;
+    if (!this.started) return;
+    if (this.running.has(connectionId) || this.running.size >= 5) {
+      this.pendingRunIds.add(connectionId);
+      return;
+    }
     if (this.rateLimitBudget?.blockedUntil && this.rateLimitBudget.blockedUntil > Date.now()) return;
     this.running.add(connectionId);
     try {
@@ -192,6 +196,11 @@ export class SyncRuntimeCoordinator {
     } finally {
       this.lastCheckedAt.set(connectionId, Date.now());
       this.running.delete(connectionId);
+      const next = this.pendingRunIds.values().next().value as string | undefined;
+      if (next) {
+        this.pendingRunIds.delete(next);
+        void this.runConnection(next);
+      }
     }
   }
 
