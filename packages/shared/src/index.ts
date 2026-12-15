@@ -27,10 +27,41 @@ export interface ConnectionPresentationChanges {
   collapsed?: boolean;
 }
 
+export interface SyncPlanPreview {
+  connectionId: string;
+  connectionName: string;
+  firstSync: boolean;
+  localFileCount: number;
+  remoteFileCount: number;
+  upload: number;
+  download: number;
+  deleteLocal: number;
+  deleteRemote: number;
+  metadataOnly: number;
+  conflicts: number;
+  queueCount: number;
+  issues: Array<{ side: "local" | "remote"; path: string; message: string }>;
+  remoteHeadSha: string;
+  remoteTreeSha: string;
+}
+
+export interface SyncExecutionResult {
+  connectionId: string;
+  completed: number;
+  remaining: number;
+  commitCount: number;
+  uploaded: number;
+  downloaded: number;
+  deletedLocal: number;
+  deletedRemote: number;
+}
+
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
   listConnections(): Promise<ConnectionRecord[]>;
+  previewSync(connectionId: string): Promise<SyncPlanPreview>;
+  executeSync(connectionId: string): Promise<SyncExecutionResult>;
   validateToken(token: string): Promise<{ login: string; id: number }>;
   addConnection(draft: ConnectionDraft): Promise<ConnectionRecord>;
   updateConnection(id: string, changes: Partial<ConnectionDraft>): Promise<ConnectionRecord>;
