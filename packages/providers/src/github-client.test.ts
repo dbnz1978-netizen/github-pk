@@ -133,6 +133,43 @@ describe("GitHub client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("honors Retry-After and retries a rate-limited request a bounded number of times", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ message: "secondary rate limit" }, 429, { "retry-after": "2" }))
+      .mockResolvedValueOnce(response({ sha: "created-blob" }));
+    const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    await expect(client.createBlob("owner", "repo", "YQ==")).resolves.toEqual({ sha: "created-blob" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sleepMock).toHaveBeenCalledWith(2000);
+  });
+
+  it("waits at least one minute for a secondary limit without retry guidance", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ message: "You have exceeded a secondary rate limit." }, 403))
+      .mockResolvedValueOnce(response({ login: "tester", id: 7 }));
+    const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sleepMock).toHaveBeenCalledWith(60_000);
+  });
+
+  it("does not block through a long primary quota reset and exposes reset metadata", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(response(
+      { message: "API rate limit exceeded" }, 403,
+      { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" }
+    ));
+    const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    await expect(client.validateToken()).rejects.toMatchObject({
+      status: 403,
+      rateLimit: { remaining: 0, resetAt: 1900000000 }
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(sleepMock).not.toHaveBeenCalled();
+  });
+
   it("rejects unsafe Git tree paths before making a network request", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     const client = new GitHubClient("test-token", fetchMock, 0);
