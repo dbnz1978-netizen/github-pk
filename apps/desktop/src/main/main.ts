@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore } from "@github-pk/storage";
+import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore, WindowStateStore } from "@github-pk/storage";
 import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
 import { SyncPlanningService } from "./sync-planning-service";
@@ -10,6 +10,7 @@ import { SyncRuntimeCoordinator } from "./sync-runtime-coordinator";
 import { GitHubApiStateStore } from "@github-pk/storage";
 import { sharedGitHubApiDispatcher } from "@github-pk/providers";
 import { buildTrayMenuTemplate } from "./tray-menu";
+import { resolveWindowPlacement } from "./window-placement";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
@@ -27,6 +28,7 @@ const connectionStore = new ConnectionStore(portableStore);
 const settingsStore = new SettingsStore(portableStore);
 const mirrorStateStore = new MirrorStateStore(portableStore);
 const syncQueueStore = new SyncQueueStore(portableStore);
+const windowStateStore = new WindowStateStore(portableStore);
 const githubApiStateStore = new GitHubApiStateStore(portableStore);
 sharedGitHubApiDispatcher.setPersistence(
   () => githubApiStateStore.load(),
@@ -60,6 +62,33 @@ let quitting = false;
 let shutdownComplete = false;
 let quitPromise: Promise<void> | null = null;
 let closePromptOpen = false;
+let windowStateTimer: NodeJS.Timeout | undefined;
+let secondInstanceDialogOpen = false;
+
+async function saveWindowStateNow(): Promise<void> {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (windowStateTimer) {
+    clearTimeout(windowStateTimer);
+    windowStateTimer = undefined;
+  }
+  try {
+    await windowStateStore.save({
+      ...mainWindow.getNormalBounds(),
+      maximized: mainWindow.isMaximized()
+    });
+  } catch (error) {
+    console.error("Не удалось сохранить состояние окна:", error);
+  }
+}
+
+function scheduleWindowStateSave(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (windowStateTimer) clearTimeout(windowStateTimer);
+  windowStateTimer = setTimeout(() => {
+    windowStateTimer = undefined;
+    void saveWindowStateNow();
+  }, 400);
+}
 
 function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -140,6 +169,7 @@ function requestQuit(): Promise<void> {
     } catch (error) {
       console.error("Ошибка при завершении работы:", error);
     } finally {
+      await saveWindowStateNow();
       shutdownComplete = true;
       destroyTray();
       app.quit();
@@ -457,9 +487,23 @@ function openConnectionForm(connectionId?: string): void {
 }
 
 async function createWindow(): Promise<void> {
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const savedState = await windowStateStore.load().catch(error => {
+    console.error("Не удалось прочитать состояние окна:", error);
+    return null;
+  });
+  const placement = resolveWindowPlacement(
+    savedState,
+    screen.getAllDisplays().map(display => ({
+      workArea: display.workArea,
+      primary: display.id === primaryDisplay.id
+    }))
+  );
   mainWindow = new BrowserWindow({
-    width: 700,
-    height: 800,
+    x: placement.bounds.x,
+    y: placement.bounds.y,
+    width: placement.bounds.width,
+    height: placement.bounds.height,
     minWidth: 500,
     minHeight: 600,
     show: false,
@@ -474,16 +518,24 @@ async function createWindow(): Promise<void> {
     }
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.once("ready-to-show", () => {
+    if (placement.maximized) mainWindow?.maximize();
+    mainWindow?.show();
+  });
   mainWindow.on("close", event => {
     if (quitting) return;
     event.preventDefault();
+    scheduleWindowStateSave();
     if (currentSettings?.minimizeToTray && tray) {
       mainWindow?.hide();
       return;
     }
     void confirmMainWindowClose();
   });
+  mainWindow.on("move", () => scheduleWindowStateSave());
+  mainWindow.on("resize", () => scheduleWindowStateSave());
+  mainWindow.on("maximize", () => scheduleWindowStateSave());
+  mainWindow.on("unmaximize", () => scheduleWindowStateSave());
   mainWindow.on("closed", () => { mainWindow = null; });
 
   if (isDev) {
@@ -495,10 +547,18 @@ async function createWindow(): Promise<void> {
 }
 
 app.on("second-instance", () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  }
+  showMainWindow();
+  if (!mainWindow || mainWindow.isDestroyed() || secondInstanceDialogOpen) return;
+  secondInstanceDialogOpen = true;
+  void dialog.showMessageBox(mainWindow, {
+    type: "info",
+    title: "GitHub PK",
+    message: "GitHub PK уже открыт.",
+    detail: "Приложение уже запущено. Синхронизация продолжается в существующем окне.",
+    buttons: ["ОК"],
+    defaultId: 0,
+    noLink: true
+  }).finally(() => { secondInstanceDialogOpen = false; });
 });
 
 app.whenReady().then(async () => {
