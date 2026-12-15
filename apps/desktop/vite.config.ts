@@ -5,7 +5,7 @@ export default defineConfig({
   base: "./",
   build: {
     outDir: "../../dist/renderer",
-    emptyOutDir: true,
+    emptyOutDir: false,
     sourcemap: false
   },
   server: { strictPort: true, port: 5173 }
