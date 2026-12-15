@@ -182,12 +182,15 @@ export class GitHubClient {
 
   private getRateLimitRetryDelay(error: GitHubApiError, retryAttempt: number): number | undefined {
     if (!isRateLimitResponse(error)) return undefined;
-    if (error.rateLimit.retryAfterSeconds !== undefined) {
-      return error.rateLimit.retryAfterSeconds * 1000;
+    const retryAfterDelay = error.rateLimit.retryAfterSeconds === undefined
+      ? undefined : error.rateLimit.retryAfterSeconds * 1000;
+    const primaryResetDelay = error.rateLimit.remaining === 0 && error.rateLimit.resetAt !== undefined
+      ? Math.max(0, error.rateLimit.resetAt * 1000 - Date.now())
+      : undefined;
+    if (primaryResetDelay !== undefined) {
+      return Math.max(primaryResetDelay, retryAfterDelay ?? 0);
     }
-    if (error.rateLimit.remaining === 0 && error.rateLimit.resetAt !== undefined) {
-      return Math.max(0, error.rateLimit.resetAt * 1000 - Date.now());
-    }
+    if (retryAfterDelay !== undefined) return retryAfterDelay;
     const body = error.responseBody;
     const message = typeof body === "object" && body !== null && "message" in body
       ? String((body as { message: unknown }).message).toLowerCase()
