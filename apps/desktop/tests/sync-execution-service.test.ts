@@ -157,4 +157,64 @@ describe("sync execution service", () => {
     expect(latest).toHaveLength(1);
     expect(latest[0]).toMatchObject({ state: "pending", attempts: 1 });
   });
+
+  it("finishes the current batch and stops before the next batch after shutdown is requested", async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "github-pk-execute-"));
+    const queue: SyncQueueItem[] = [];
+    for (let index = 0; index < 26; index += 1) {
+      const name = `file-${String(index).padStart(2, "0")}.txt`;
+      const content = `content ${index}`;
+      const filePath = path.join(root, name);
+      await writeFile(filePath, content);
+      const fileInfo = await stat(filePath);
+      queue.push({
+        id: `upload:${name}`, type: "upload", path: name,
+        size: Buffer.byteLength(content),
+        localFingerprint: {
+          size: Buffer.byteLength(content),
+          modifiedAt: fileInfo.mtimeMs,
+          contentHash: createHash("sha256").update(content).digest("hex")
+        },
+        state: "pending", queuedAt: index, attempts: 0
+      });
+    }
+    let latest: readonly SyncQueueItem[] = queue;
+    const stateSave = vi.fn(async () => undefined);
+    const client = {
+      getDefaultBranchTree: vi.fn(async () => ({
+        sha: "tree-before", commitSha: "head-before", entries: []
+      })),
+      getBranchRef: vi.fn(async () => ({ sha: "head-before" })),
+      createBlobFromStream: vi.fn(async (_owner: string, _repo: string, source: AsyncIterable<Uint8Array>) => {
+        for await (const _chunk of source) { /* consume the stream */ }
+        return { sha: "blob-created" };
+      }),
+      publishBatch: vi.fn(async () => {
+        service.requestStop();
+        return { commitSha: "head-after", treeSha: "tree-after" };
+      })
+    } as unknown as GitHubClient;
+    let service: SyncExecutionService;
+    service = new SyncExecutionService(
+      { load: async () => [connection(root)] } as unknown as ConnectionStore,
+      { read: async () => "token" } as unknown as PortableTokenStore,
+      { load: async () => DEFAULT_APP_SETTINGS } as unknown as SettingsStore,
+      { save: stateSave } as unknown as MirrorStateStore,
+      {
+        load: async () => [...latest],
+        save: async (_id: string, value: readonly SyncQueueItem[]) => { latest = [...value]; }
+      } as unknown as SyncQueueStore,
+      () => client
+    );
+
+    const result = await service.execute("connection-1");
+    expect(result).toMatchObject({ completed: 25, remaining: 1, uploaded: 25, commitCount: 1 });
+    expect(client.createBlobFromStream).toHaveBeenCalledTimes(25);
+    expect(client.publishBatch).toHaveBeenCalledOnce();
+    expect(client.getDefaultBranchTree).toHaveBeenCalledOnce();
+    expect(latest).toHaveLength(1);
+    expect(latest[0]).toMatchObject({ path: "file-25.txt", state: "pending" });
+    expect(stateSave).not.toHaveBeenCalled();
+    await expect(service.waitForIdle()).resolves.toBeUndefined();
+  });
 });
