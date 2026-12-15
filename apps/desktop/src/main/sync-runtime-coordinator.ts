@@ -1,12 +1,13 @@
 import { watch, type FSWatcher } from "node:fs";
 import type { ConnectionRecord } from "@github-pk/shared";
-import { GitHubApiError } from "@github-pk/providers";
+import { sharedGitHubApiDispatcher } from "@github-pk/providers";
 import { planPolling, type RateLimitBudget } from "@github-pk/core";
 import {
   ConnectionStore,
   MirrorStateStore,
   SettingsStore,
-  SyncQueueStore
+  SyncQueueStore,
+  PortableTokenStore
 } from "@github-pk/storage";
 import { SyncPlanningService } from "./sync-planning-service.js";
 import { SyncExecutionService } from "./sync-execution-service.js";
@@ -24,8 +25,6 @@ export class SyncRuntimeCoordinator {
   private readonly lastCheckedAt = new Map<string, number>();
   private pollTimer: NodeJS.Timeout | undefined;
   private pollBusy = false;
-  private rateLimitBudget: RateLimitBudget | undefined;
-  private rateLimitFailures = 0;
   private started = false;
 
   constructor(
@@ -34,7 +33,8 @@ export class SyncRuntimeCoordinator {
     private readonly settings: SettingsStore,
     private readonly planning: SyncPlanningService,
     private readonly execution: SyncExecutionService,
-    private readonly queues: SyncQueueStore
+    private readonly queues: SyncQueueStore,
+    private readonly tokens: PortableTokenStore
   ) {}
 
   async start(): Promise<void> {
@@ -111,21 +111,30 @@ export class SyncRuntimeCoordinator {
         this.settings.load(),
         this.connections.load()
       ]);
-      const scheduled = await Promise.all(records.filter(item => item.enabled).map(async connection => ({
-        id: connection.id,
-        enabled: true,
-        paused: connection.runtimeStatus === "paused",
-        pendingOperations: (await this.queues.load(connection.id)).length,
-        ...(this.lastCheckedAt.has(connection.id)
-          ? { lastCheckedAt: this.lastCheckedAt.get(connection.id) }
-          : {})
-      })));
+      const scheduled = await Promise.all(records.filter(item => item.enabled).map(async connection => {
+        const [queue, token] = await Promise.all([
+          this.queues.load(connection.id),
+          this.tokens.read(connection.tokenId).catch(() => null)
+        ]);
+        const rateLimit = token
+          ? await sharedGitHubApiDispatcher.getRateLimitBudgetForToken(token)
+          : undefined;
+        return {
+          id: connection.id,
+          enabled: true,
+          paused: connection.runtimeStatus === "paused",
+          pendingOperations: queue.length,
+          ...(rateLimit ? { rateLimit } : {}),
+          ...(this.lastCheckedAt.has(connection.id)
+            ? { lastCheckedAt: this.lastCheckedAt.get(connection.id) }
+            : {})
+        };
+      }));
       const now = Date.now();
       const schedule = planPolling(scheduled, {
         now,
         intervalSeconds: settings.githubPollIntervalSeconds,
-        maxConcurrent: 5,
-        ...(this.rateLimitBudget ? { rateLimit: this.rateLimitBudget } : {})
+        maxConcurrent: 5
       });
       await Promise.all(schedule.selectedConnectionIds.map(connectionId => this.runConnection(connectionId)));
       const fallbackWake = Date.now() + settings.githubPollIntervalSeconds * 1000;
@@ -140,37 +149,12 @@ export class SyncRuntimeCoordinator {
     }
   }
 
-  private recordRateLimit(error: GitHubApiError): void {
-    const body = error.responseBody;
-    const message = typeof body === "object" && body !== null && "message" in body
-      ? String((body as { message: unknown }).message).toLowerCase()
-      : "";
-    const limited = error.status === 429
-      || error.rateLimit.remaining === 0
-      || error.rateLimit.retryAfterSeconds !== undefined
-      || message.includes("secondary rate limit")
-      || message.includes("abuse detection");
-    if (!limited) return;
-    this.rateLimitFailures++;
-    const now = Date.now();
-    const blockedUntil = error.rateLimit.remaining === 0 && error.rateLimit.resetAt !== undefined
-      ? error.rateLimit.resetAt * 1000
-      : now + (error.rateLimit.retryAfterSeconds ?? 60 * (2 ** Math.min(this.rateLimitFailures - 1, 4))) * 1000;
-    this.rateLimitBudget = {
-      remaining: error.rateLimit.remaining,
-      resetAt: error.rateLimit.resetAt,
-      retryAfterSeconds: error.rateLimit.retryAfterSeconds,
-      blockedUntil
-    };
-  }
-
   private async runConnection(connectionId: string): Promise<void> {
     if (!this.started) return;
     if (this.running.has(connectionId) || this.running.size >= 5) {
       this.pendingRunIds.add(connectionId);
       return;
     }
-    if (this.rateLimitBudget?.blockedUntil && this.rateLimitBudget.blockedUntil > Date.now()) return;
     this.running.add(connectionId);
     try {
       const connection = (await this.connections.load()).find(item => item.id === connectionId);
@@ -191,13 +175,9 @@ export class SyncRuntimeCoordinator {
         this.planning.invalidateLocalSnapshot(connectionId);
       }
       await this.updateStatus(connectionId, "working");
-      if (this.rateLimitBudget?.blockedUntil && this.rateLimitBudget.blockedUntil <= Date.now()) {
-        this.rateLimitBudget = undefined;
-        this.rateLimitFailures = 0;
-      }
     } catch (error) {
-      if (error instanceof GitHubApiError) this.recordRateLimit(error);
-      const status = error instanceof GitHubApiError && error.status === 401 ? "paused" : "error";
+      const status = error instanceof Error && error.name === "GitHubApiError" && "status" in error
+        && error.status === 401 ? "paused" : "error";
       await this.updateStatus(connectionId, status);
     } finally {
       this.lastCheckedAt.set(connectionId, Date.now());
