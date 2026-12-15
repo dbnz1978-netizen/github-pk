@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { access, constants, lstat, stat } from "node:fs/promises";
 import path from "node:path";
-import type { ConnectionDraft, ConnectionRecord } from "@github-pk/shared";
+import type { ConnectionDraft, ConnectionPresentationChanges, ConnectionRecord } from "@github-pk/shared";
 import { GitHubClient } from "@github-pk/providers";
 import { ConnectionStore, PortableTokenStore } from "@github-pk/storage";
 
@@ -142,6 +142,40 @@ export class ConnectionService {
     }
     if (current.tokenId !== updated.tokenId) await this.deleteTokenIfUnused(current.tokenId, [updated, ...existing.filter(item => item.id !== id)]);
     return updated;
+  }
+
+  async updatePresentation(id: string, changes: ConnectionPresentationChanges): Promise<ConnectionRecord> {
+    const existing = await this.connections.load();
+    const current = existing.find(item => item.id === id);
+    if (!current) throw new Error("Подключение не найдено.");
+    const updated: ConnectionRecord = {
+      ...current,
+      ...(changes.name === undefined ? {} : { name: changes.name.trim() }),
+      ...(changes.hidden === undefined ? {} : { hidden: changes.hidden }),
+      ...(changes.notificationsEnabled === undefined ? {} : { notificationsEnabled: changes.notificationsEnabled }),
+      ...(changes.collapsed === undefined ? {} : { collapsed: changes.collapsed })
+    };
+    if (changes.name !== undefined && !updated.name) throw new Error("Название подключения не может быть пустым.");
+    if (updated.name.length > 120) throw new Error("Название подключения не должно превышать 120 символов.");
+    await this.connections.save(existing.map(item => item.id === id ? updated : item));
+    return updated;
+  }
+
+  async setAllCollapsed(collapsed: boolean): Promise<void> {
+    const existing = await this.connections.load();
+    await this.connections.save(existing.map(item => ({ ...item, collapsed })));
+  }
+
+  async reorder(ids: string[]): Promise<void> {
+    const existing = await this.connections.load();
+    if (new Set(ids).size !== ids.length) throw new Error("Список порядка содержит повторяющиеся подключения.");
+    const selected = new Set(ids);
+    if (ids.some(id => !existing.some(item => item.id === id))) {
+      throw new Error("Список порядка содержит неизвестное подключение.");
+    }
+    let cursor = 0;
+    const reordered = existing.map(item => selected.has(item.id) ? existing.find(record => record.id === ids[cursor++])! : item);
+    await this.connections.save(reordered.map((item, index) => ({ ...item, order: index })));
   }
 
   async remove(id: string): Promise<void> {

@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore } from "@github-pk/storage";
-import type { AppSettings, ConnectionDraft } from "@github-pk/shared";
+import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
 
 const isDev = !app.isPackaged;
@@ -45,6 +45,24 @@ function parseDraft(value: unknown): ConnectionDraft {
     localPath: requireString(draft.localPath, "localPath"),
     token: requireString(draft.token, "token")
   };
+}
+
+function parsePresentationChanges(value: unknown): ConnectionPresentationChanges {
+  if (!value || typeof value !== "object") throw new Error("Некорректные параметры карточки.");
+  const input = value as Record<string, unknown>;
+  const changes: ConnectionPresentationChanges = {};
+  if (input.name !== undefined) {
+    if (typeof input.name !== "string" || input.name.length > 120) throw new Error("Некорректное название подключения.");
+    changes.name = input.name;
+  }
+  for (const field of ["hidden", "notificationsEnabled", "collapsed"] as const) {
+    if (input[field] !== undefined) {
+      if (typeof input[field] !== "boolean") throw new Error(`Некорректное значение поля: ${field}.`);
+      changes[field] = input[field] as boolean;
+    }
+  }
+  if (Object.keys(changes).length === 0) throw new Error("Не указаны изменения карточки.");
+  return changes;
 }
 
 function parsePartialDraft(value: unknown): Partial<ConnectionDraft> {
@@ -93,6 +111,23 @@ function registerIpc(): void {
     const result = await connectionService.update(requireString(id, "id"), parsePartialDraft(changes));
     mainWindow?.webContents.send("connections:changed");
     return result;
+  });
+  ipcMain.handle("connections:update-presentation", async (_event, id: unknown, changes: unknown) => {
+    const result = await connectionService.updatePresentation(requireString(id, "id"), parsePresentationChanges(changes));
+    mainWindow?.webContents.send("connections:changed");
+    return result;
+  });
+  ipcMain.handle("connections:set-all-collapsed", async (_event, collapsed: unknown) => {
+    if (typeof collapsed !== "boolean") throw new Error("Некорректное состояние карточек.");
+    await connectionService.setAllCollapsed(collapsed);
+    mainWindow?.webContents.send("connections:changed");
+  });
+  ipcMain.handle("connections:reorder", async (_event, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || id.length > 128)) {
+      throw new Error("Некорректный порядок карточек.");
+    }
+    await connectionService.reorder(ids as string[]);
+    mainWindow?.webContents.send("connections:changed");
   });
   ipcMain.handle("connections:remove", async (_event, id: unknown) => {
     await connectionService.remove(requireString(id, "id"));

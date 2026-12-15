@@ -9,6 +9,9 @@ const api: DesktopApi = {
   addConnection: (draft: ConnectionDraft) => ipcRenderer.invoke("connections:add", draft),
   updateConnection: (id: string, changes: Partial<ConnectionDraft>) =>
     ipcRenderer.invoke("connections:update", id, changes),
+  updateConnectionPresentation: (id, changes) => ipcRenderer.invoke("connections:update-presentation", id, changes),
+  setAllConnectionsCollapsed: collapsed => ipcRenderer.invoke("connections:set-all-collapsed", collapsed),
+  reorderConnections: ids => ipcRenderer.invoke("connections:reorder", ids),
   removeConnection: (id: string) => ipcRenderer.invoke("connections:remove", id),
   openConnectionForm: (id?: string) => ipcRenderer.invoke("connections:open-form", id),
   chooseLocalFolder: () => ipcRenderer.invoke("connections:choose-folder"),

@@ -17,6 +17,13 @@ export interface ConnectionDraft {
   token: string;
 }
 
+export interface ConnectionPresentationChanges {
+  name?: string;
+  hidden?: boolean;
+  notificationsEnabled?: boolean;
+  collapsed?: boolean;
+}
+
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
@@ -24,6 +31,9 @@ export interface DesktopApi {
   validateToken(token: string): Promise<{ login: string; id: number }>;
   addConnection(draft: ConnectionDraft): Promise<ConnectionRecord>;
   updateConnection(id: string, changes: Partial<ConnectionDraft>): Promise<ConnectionRecord>;
+  updateConnectionPresentation(id: string, changes: ConnectionPresentationChanges): Promise<ConnectionRecord>;
+  setAllConnectionsCollapsed(collapsed: boolean): Promise<void>;
+  reorderConnections(ids: string[]): Promise<void>;
   removeConnection(id: string): Promise<void>;
   openConnectionForm(id?: string): Promise<void>;
   chooseLocalFolder(): Promise<string | null>;

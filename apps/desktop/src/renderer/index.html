@@ -24,12 +24,27 @@
             <button id="add-connection" class="primary-button">＋ Добавить подключение</button>
           </div>
         </section>
+        <section id="connection-tools" class="connection-tools" hidden>
+          <div id="connection-summary" class="connection-summary"></div>
+          <div class="list-toolbar">
+            <input id="connection-search" type="search" placeholder="Поиск по названию, описанию, репозиторию или папке…" />
+            <select id="connection-filter" aria-label="Фильтр подключений">
+              <option value="all">Все подключения</option>
+              <option value="working">Работают</option>
+              <option value="paused">Приостановлены</option>
+              <option value="error">С ошибками</option>
+              <option value="hidden">Скрытые</option>
+            </select>
+            <button id="collapse-all" class="secondary-button">Свернуть все</button>
+            <button id="expand-all" class="secondary-button">Развернуть все</button>
+          </div>
+        </section>
         <section id="connection-list" class="connection-list" hidden aria-live="polite"></section>
         <section class="empty-state">
           <div class="empty-icon">↔</div>
           <h2>Пока нет подключений</h2>
           <p>После добавления подключения здесь появится карточка синхронизации.</p>
-          <span class="muted-note">Базовая инфраструктура приложения создана. Управление подключениями будет подключено следующим этапом.</span>
+          <span class="muted-note">Добавьте первое подключение, чтобы начать работу с GitHub PK.</span>
         </section>
         <footer><span id="portable-location">Проверка portable-папки…</span><button id="repository-link" class="text-button">Репозиторий проекта ↗</button></footer>
       </main>
