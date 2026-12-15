@@ -6,6 +6,7 @@ import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from
 import { ConnectionService } from "./connection-service";
 import { SyncPlanningService } from "./sync-planning-service";
 import { SyncExecutionService } from "./sync-execution-service";
+import { SyncRuntimeCoordinator } from "./sync-runtime-coordinator";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
@@ -24,6 +25,9 @@ const syncPlanningService = new SyncPlanningService(
 );
 const syncExecutionService = new SyncExecutionService(
   connectionStore, tokenStore, settingsStore, mirrorStateStore, syncQueueStore
+);
+const syncRuntimeCoordinator = new SyncRuntimeCoordinator(
+  connectionStore, mirrorStateStore, settingsStore, syncPlanningService, syncExecutionService
 );
 
 if (!isDev) {
@@ -121,6 +125,17 @@ function registerIpc(): void {
     mainWindow?.webContents.send("connections:changed");
     return result;
   });
+  ipcMain.handle("connections:set-enabled", async (_event, id: unknown, enabled: unknown) => {
+    const connectionId = requireString(id, "id");
+    if (typeof enabled !== "boolean") throw new Error("Некорректное состояние переключателя синхронизации.");
+    if (enabled && !(await mirrorStateStore.load(connectionId))) {
+      throw new Error("Сначала выполните начальную синхронизацию и подтвердите её план. После этого можно включить автоматическую синхронизацию.");
+    }
+    const result = await connectionService.setEnabled(connectionId, enabled);
+    await syncRuntimeCoordinator.refreshConnections();
+    mainWindow?.webContents.send("connections:changed");
+    return result;
+  });
   ipcMain.handle("connections:validate-token", (_event, token: unknown) =>
     connectionService.validateToken(requireString(token, "token"))
   );
@@ -131,6 +146,7 @@ function registerIpc(): void {
   });
   ipcMain.handle("connections:update", async (_event, id: unknown, changes: unknown) => {
     const result = await connectionService.update(requireString(id, "id"), parsePartialDraft(changes));
+    await syncRuntimeCoordinator.refreshConnections();
     mainWindow?.webContents.send("connections:changed");
     return result;
   });
@@ -153,6 +169,7 @@ function registerIpc(): void {
   });
   ipcMain.handle("connections:remove", async (_event, id: unknown) => {
     await connectionService.remove(requireString(id, "id"));
+    await syncRuntimeCoordinator.refreshConnections();
     mainWindow?.webContents.send("connections:changed");
   });
   ipcMain.handle("connections:open-form", (_event, id: unknown) => {
@@ -175,6 +192,7 @@ function registerIpc(): void {
   ipcMain.handle("settings:save", async (_event, settings: unknown) => {
     if (!settings || typeof settings !== "object") throw new Error("Некорректные настройки.");
     await settingsStore.save(settings as AppSettings);
+    await syncRuntimeCoordinator.restartPolling();
     return settingsStore.load();
   });
   ipcMain.handle("settings:open-window", () => openSettingsWindow());
@@ -337,11 +355,14 @@ app.whenReady().then(async () => {
     await preparePortableFolders();
     registerIpc();
     await createWindow();
+    await syncRuntimeCoordinator.start();
   } catch (error) {
     console.error("GitHub PK startup failed:", error);
     app.quit();
   }
 });
+
+app.on("before-quit", () => { void syncRuntimeCoordinator.stop(); });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
