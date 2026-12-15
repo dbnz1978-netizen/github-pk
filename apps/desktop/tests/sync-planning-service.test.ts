@@ -66,6 +66,22 @@ describe("sync planning service", () => {
     expect(client.getDefaultBranchTree).toHaveBeenCalledOnce();
   });
 
+  it("reuses a local snapshot until watcher invalidation or the five-minute full scan", async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "github-pk-plan-cache-"));
+    await writeFile(path.join(root, "first.txt"), "one");
+    const { service } = createService({ connection: record(root), treeEntries: [] });
+
+    const first = await service.prepare("connection-1");
+    await writeFile(path.join(root, "second.txt"), "two");
+    const cached = await service.prepare("connection-1");
+    expect(first.upload).toBe(1);
+    expect(cached.upload).toBe(1);
+
+    service.invalidateLocalSnapshot("connection-1");
+    const refreshed = await service.prepare("connection-1");
+    expect(refreshed.upload).toBe(2);
+  });
+
   it("reports existing remote paths as replacements in the initial plan", async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "github-pk-plan-"));
     await writeFile(path.join(root, "same.txt"), "local");
