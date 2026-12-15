@@ -179,6 +179,20 @@ export class ConnectionService {
     return updated;
   }
 
+  async setEnabled(id: string, enabled: boolean): Promise<ConnectionRecord> {
+    const existing = await this.connections.load();
+    const current = existing.find(item => item.id === id);
+    if (!current) throw new Error("Подключение не найдено.");
+    if (enabled) await this.validateLocalFolder(current.localPath);
+    const updated: ConnectionRecord = {
+      ...current,
+      enabled,
+      runtimeStatus: enabled ? "starting" : "disabled"
+    };
+    await this.connections.save(existing.map(item => item.id === id ? updated : item));
+    return updated;
+  }
+
   async setAllCollapsed(collapsed: boolean): Promise<void> {
     const existing = await this.connections.load();
     await this.connections.save(existing.map(item => ({ ...item, collapsed })));
