@@ -81,7 +81,7 @@ describe("sync execution service", () => {
     const remoteContent = "remote content";
     const remoteSize = Buffer.byteLength(remoteContent);
     const remoteBlobSha = createHash("sha1")
-      .update(Buffer.from(`blob ${remoteSize}\\0`, "utf8"))
+      .update(Buffer.from(`blob ${remoteSize}\0`, "utf8"))
       .update(remoteContent)
       .digest("hex");
     const remoteTree: GitHubTreeSnapshot = {
