@@ -17,7 +17,7 @@ describe("local folder scanner", () => {
     const file = result.snapshot.files.get("nested/note.md");
     expect(result.snapshot.complete).toBe(true);
     expect(file?.contentHash).toBe(createHash("sha256").update("hello").digest("hex"));
-    expect(file?.gitObjectSha).toBe(createHash("sha1").update(Buffer.from("blob 5\\0")).update("hello").digest("hex"));
+    expect(file?.gitObjectSha).toBe(createHash("sha1").update(Buffer.from("blob 5\0")).update("hello").digest("hex"));
     expect(result.snapshot.side).toBe("local");
   });
 
