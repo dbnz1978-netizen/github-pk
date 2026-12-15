@@ -1,5 +1,7 @@
 import {
   buildOperationBatches,
+  buildInitialLocalPriorityPlan,
+  buildIncrementalMirrorPlan,
   buildMirrorBaseline,
   createRemoteSnapshot,
   evaluateFilePolicy,
@@ -219,11 +221,18 @@ export class SyncExecutionService {
       });
       const remoteSnapshot = createRemoteSnapshot(remoteEntries).snapshot;
       if (finalLocal.snapshot.complete && remoteSnapshot.complete) {
-        await this.states.save(connectionId, {
-          local: finalLocal.snapshot,
-          remote: remoteSnapshot,
-          baseline: buildMirrorBaseline(finalLocal.snapshot, remoteSnapshot)
-        });
+        const previous = await this.states.load(connectionId);
+        const remainingPlan = previous
+          ? buildIncrementalMirrorPlan(finalLocal.snapshot, remoteSnapshot, previous.baseline)
+          : buildInitialLocalPriorityPlan(finalLocal.snapshot, remoteSnapshot);
+        const onlyMetadataRemains = remainingPlan.actions.every(action => action.type === "metadata-only");
+        if (onlyMetadataRemains && remainingPlan.counts.conflicts === 0) {
+          await this.states.save(connectionId, {
+            local: finalLocal.snapshot,
+            remote: remoteSnapshot,
+            baseline: buildMirrorBaseline(finalLocal.snapshot, remoteSnapshot)
+          });
+        }
       }
     }
 
