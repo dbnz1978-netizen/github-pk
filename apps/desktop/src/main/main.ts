@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { PortableJsonStore, PortableTokenStore, ConnectionStore } from "@github-pk/storage";
-import type { ConnectionDraft } from "@github-pk/shared";
+import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore } from "@github-pk/storage";
+import type { AppSettings, ConnectionDraft } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
 
 const isDev = !app.isPackaged;
@@ -13,6 +13,7 @@ const dataRoot = path.join(portableRoot, "data");
 const portableStore = new PortableJsonStore(dataRoot);
 const tokenStore = new PortableTokenStore(path.join(dataRoot, "tokens"));
 const connectionStore = new ConnectionStore(portableStore);
+const settingsStore = new SettingsStore(portableStore);
 const connectionService = new ConnectionService(connectionStore, tokenStore);
 
 if (!isDev) {
@@ -24,6 +25,7 @@ if (!hasLock) app.quit();
 
 let mainWindow: BrowserWindow | null = null;
 let connectionFormWindow: BrowserWindow | null = null;
+let settingsWindow: BrowserWindow | null = null;
 
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length > 4096) {
@@ -109,6 +111,13 @@ function registerIpc(): void {
   ipcMain.handle("connections:count-folder-files", (_event, folderPath: unknown) =>
     countFolderFiles(requireString(folderPath, "folderPath"))
   );
+  ipcMain.handle("settings:get", () => settingsStore.load());
+  ipcMain.handle("settings:save", async (_event, settings: unknown) => {
+    if (!settings || typeof settings !== "object") throw new Error("Некорректные настройки.");
+    await settingsStore.save(settings as AppSettings);
+    return settingsStore.load();
+  });
+  ipcMain.handle("settings:open-window", () => openSettingsWindow());
 }
 
 
@@ -133,6 +142,34 @@ async function countFolderFiles(folderPath: string): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+
+function openSettingsWindow(): void {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.focus();
+    return;
+  }
+  settingsWindow = new BrowserWindow({
+    width: 700,
+    height: 720,
+    minWidth: 560,
+    minHeight: 600,
+    show: false,
+    title: "Настройки — GitHub PK",
+    parent: mainWindow ?? undefined,
+    backgroundColor: "#111318",
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  settingsWindow.once("ready-to-show", () => settingsWindow?.show());
+  settingsWindow.on("closed", () => { settingsWindow = null; });
+  if (isDev) void settingsWindow.loadURL("http://127.0.0.1:5173/settings.html");
+  else void settingsWindow.loadFile(path.join(__dirname, "../renderer/settings.html"));
 }
 
 function openConnectionForm(connectionId?: string): void {
