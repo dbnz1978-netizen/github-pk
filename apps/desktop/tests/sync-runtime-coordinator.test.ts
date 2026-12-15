@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { FSWatcher } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { ConnectionRecord } from "@github-pk/shared";
+import { DEFAULT_APP_SETTINGS, type ConnectionRecord } from "@github-pk/shared";
 import { isUnavailableFolderError, SyncRuntimeCoordinator } from "../src/main/sync-runtime-coordinator.js";
 
 describe("removable folder recovery classification", () => {
@@ -139,6 +139,66 @@ describe("SyncRuntimeCoordinator interrupted queue recovery", () => {
       }]);
     } finally {
       await coordinator.stop();
+    }
+  });
+});
+
+describe("SyncRuntimeCoordinator graceful shutdown", () => {
+  it("waits for the current connection run to finish before resolving stopAndWait", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "github-pk-stop-"));
+    try {
+      let records: ConnectionRecord[] = [{
+        id: "connection-1", name: "Test", description: "", owner: "owner", repository: "repo",
+        branch: "main", localPath: temp, tokenId: "token-1", enabled: true, hidden: false,
+        notificationsEnabled: true, collapsed: false, order: 0, runtimeStatus: "working"
+      }];
+      let releaseExecution: (() => void) | undefined;
+      let markStarted: (() => void) | undefined;
+      const executionStarted = new Promise<void>(resolve => { markStarted = resolve; });
+      const execution = {
+        execute: vi.fn(() => new Promise<void>(resolve => {
+          releaseExecution = resolve;
+          markStarted?.();
+        }))
+      };
+      const watchImpl = (() => {
+        const watcher = new EventEmitter() as EventEmitter & { close: () => void };
+        watcher.close = () => undefined;
+        return watcher as unknown as FSWatcher;
+      }) as unknown as typeof import("node:fs").watch;
+      const coordinator = new SyncRuntimeCoordinator(
+        {
+          load: vi.fn(async () => records),
+          save: vi.fn(async (next: ConnectionRecord[]) => { records = next; })
+        } as never,
+        { load: vi.fn(async () => ({ local: {}, remote: {}, baseline: new Map() })) } as never,
+        { load: vi.fn(async () => DEFAULT_APP_SETTINGS) } as never,
+        {
+          prepare: vi.fn(async () => ({ conflicts: 0, queueCount: 1 })),
+          invalidateLocalSnapshot: vi.fn()
+        } as never,
+        execution as never,
+        { load: vi.fn(async () => []) } as never,
+        { read: vi.fn(async () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }); }) } as never,
+        watchImpl
+      );
+
+      try {
+        await coordinator.start();
+        await executionStarted;
+        let stopped = false;
+        const stopping = coordinator.stopAndWait().then(() => { stopped = true; });
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(stopped).toBe(false);
+        releaseExecution?.();
+        await stopping;
+        expect(stopped).toBe(true);
+        expect(execution.execute).toHaveBeenCalledOnce();
+      } finally {
+        await coordinator.stop();
+      }
+    } finally {
+      await rm(temp, { recursive: true, force: true });
     }
   });
 });

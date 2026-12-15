@@ -30,6 +30,9 @@ export interface SyncExecutionResult {
 }
 
 export class SyncExecutionService {
+  private readonly executions = new Map<string, Promise<SyncExecutionResult>>();
+  private stopping = false;
+
   constructor(
     private readonly connections: ConnectionStore,
     private readonly tokens: PortableTokenStore,
@@ -39,7 +42,39 @@ export class SyncExecutionService {
     private readonly clientFactory: (token: string) => GitHubClient = token => new GitHubClient(token)
   ) {}
 
-  async execute(connectionId: string): Promise<SyncExecutionResult> {
+  /** Prevents new batches from starting and stops the current atomic batch after its completion. */
+  requestStop(): void {
+    this.stopping = true;
+  }
+
+  async waitForIdle(): Promise<void> {
+    while (this.executions.size > 0) {
+      await Promise.allSettled([...this.executions.values()]);
+    }
+  }
+
+  execute(connectionId: string): Promise<SyncExecutionResult> {
+    const previous = this.executions.get(connectionId);
+    const start = previous ? previous.catch(() => undefined) : Promise.resolve();
+    const run = start.then(() => this.executeInternal(connectionId));
+    let tracked: Promise<SyncExecutionResult>;
+    tracked = run.finally(() => {
+      if (this.executions.get(connectionId) === tracked) {
+        this.executions.delete(connectionId);
+      }
+    });
+    this.executions.set(connectionId, tracked);
+    return tracked;
+  }
+
+  private async executeInternal(connectionId: string): Promise<SyncExecutionResult> {
+    if (this.stopping) {
+      const queue = await this.queues.load(connectionId);
+      return {
+        connectionId, completed: 0, remaining: queue.length, commitCount: 0,
+        uploaded: 0, downloaded: 0, deletedLocal: 0, deletedRemote: 0
+      };
+    }
     const connection = (await this.connections.load()).find(item => item.id === connectionId);
     if (!connection) throw new Error("Подключение не найдено.");
     const token = await this.tokens.read(connection.tokenId);
@@ -47,6 +82,12 @@ export class SyncExecutionService {
     const client = this.clientFactory(token);
 
     let queue = await this.queues.load(connectionId);
+    if (this.stopping) {
+      return {
+        connectionId, completed: 0, remaining: queue.length, commitCount: 0,
+        uploaded: 0, downloaded: 0, deletedLocal: 0, deletedRemote: 0
+      };
+    }
     if (queue.some(item => item.state === "in-progress")) {
       queue = queue.map(item => item.state === "in-progress"
         ? { ...item, state: "pending" as const, attempts: item.attempts + 1,
@@ -99,8 +140,15 @@ export class SyncExecutionService {
     let deletedLocal = 0;
     let deletedRemote = 0;
     const batches = buildOperationBatches(queue);
+    if (this.stopping) {
+      return {
+        connectionId, completed: 0, remaining: queue.length, commitCount: 0,
+        uploaded: 0, downloaded: 0, deletedLocal: 0, deletedRemote: 0
+      };
+    }
 
     for (const batch of batches) {
+      if (this.stopping) break;
       const remoteItems = batch.filter(item => item.type === "upload" || item.type === "delete-remote");
       const localItems = batch.filter(item => item.type === "download" || item.type === "delete-local");
       const started = new Set(batch.map(item => item.id));
@@ -156,6 +204,7 @@ export class SyncExecutionService {
         }
 
         for (const item of localItems) {
+          if (this.stopping) break;
           const remoteEntry = remote.entries.find(entry => entry.path === item.path);
           const currentLocal = local.snapshot.files.get(item.path);
           if (item.type === "delete-local") {
@@ -201,6 +250,13 @@ export class SyncExecutionService {
       if (!local.snapshot.complete) {
         throw new Error("После пакета локальный снимок неполный. Оставшиеся операции сохранены в очереди.");
       }
+    }
+
+    if (this.stopping && queue.some(item => item.state === "in-progress")) {
+      queue = queue.map(item => item.state === "in-progress"
+        ? { ...item, state: "pending" as const }
+        : item);
+      await this.queues.save(connectionId, queue);
     }
 
     if (queue.length === 0) {

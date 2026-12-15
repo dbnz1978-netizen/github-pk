@@ -65,6 +65,14 @@ export class SyncRuntimeCoordinator {
     this.debounceTimers.clear();
   }
 
+  /** Stops accepting new runs, then waits for the in-flight run to finish its current batch. */
+  async stopAndWait(): Promise<void> {
+    await this.stop();
+    while (this.running.size > 0) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+
   /** Reconcile durable in-progress markers left by a previous process before any new planning run. */
   private async recoverInterruptedQueues(): Promise<void> {
     const records = await this.connections.load();
@@ -200,6 +208,7 @@ export class SyncRuntimeCoordinator {
 
       await this.updateStatus(connectionId, "working");
       const preview = await this.planning.prepare(connectionId);
+      if (!this.started) return;
       if (preview.conflicts > 0) {
         throw new Error(`Обнаружены конфликты синхронизации: ${preview.conflicts}. Требуется проверка.`);
       }
@@ -207,8 +216,10 @@ export class SyncRuntimeCoordinator {
         await this.execution.execute(connectionId);
         this.planning.invalidateLocalSnapshot(connectionId);
       }
+      if (!this.started) return;
       await this.updateStatus(connectionId, "working");
     } catch (error) {
+      if (!this.started) return;
       const status = error instanceof GitHubApiError && error.status === 401
         ? "paused"
         : isUnavailableFolderError(error) ? "folder-unavailable" : "error";
