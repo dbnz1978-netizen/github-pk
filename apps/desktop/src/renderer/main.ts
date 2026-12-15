@@ -77,7 +77,39 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
   const collapse = makeButton(connection.collapsed ? "Развернуть" : "Свернуть", "secondary-button", () => {
     runAction(collapse, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { collapsed: !connection.collapsed }); await renderConnections(); });
   });
-  header.append(titleArea, status, collapse);
+  const sync = makeButton("Синхронизировать", "primary-button", () => {
+    runAction(sync, async () => {
+      const plan = await window.githubPk.previewSync(connection.id);
+      const preview = [
+        `Подключение: ${plan.connectionName}`,
+        plan.firstSync ? "Первое подключение: локальная папка имеет приоритет." : "Режим: двусторонняя зеркальная синхронизация.",
+        "",
+        `Загрузить в GitHub: ${plan.upload}`,
+        `Скачать из GitHub: ${plan.download}`,
+        `Удалить локально: ${plan.deleteLocal}`,
+        `Удалить в GitHub: ${plan.deleteRemote}`,
+        `Только метаданные (без передачи содержимого): ${plan.metadataOnly}`,
+        `Конфликты, требующие отдельного решения: ${plan.conflicts}`,
+        `Проблемы проверки: ${plan.issues.length}`,
+        "",
+        `Операций подготовлено: ${plan.queueCount}`
+      ].join("\\n");
+      if (plan.queueCount === 0) {
+        window.alert(preview + "\\n\\nИзменений для выполнения нет.");
+        return;
+      }
+      const warning = plan.deleteLocal + plan.deleteRemote > 0
+        ? "\\n\\nВНИМАНИЕ: план содержит удаления. Проверьте список перед подтверждением."
+        : "";
+      if (!window.confirm(preview + warning + "\\n\\nВыполнить показанные операции?")) return;
+      const result = await window.githubPk.executeSync(connection.id);
+      window.alert(
+        `Синхронизация завершена.\\nВыполнено операций: ${result.completed}.\\nОсталось в очереди: ${result.remaining}.\\nЗагрузок: ${result.uploaded}.\\nСкачиваний: ${result.downloaded}.\\nУдалено локально: ${result.deletedLocal}.\\nУдалено в GitHub: ${result.deletedRemote}.`
+      );
+      await renderConnections();
+    });
+  });
+  header.append(titleArea, status, sync, collapse);
   card.append(header);
 
   if (!connection.collapsed) {
