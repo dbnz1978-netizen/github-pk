@@ -110,6 +110,50 @@ describe("GitHub API dispatcher", () => {
     expect(operation).not.toHaveBeenCalled();
   });
 
+  it("blocks a secondary 403 response without Retry-After when primary quota remains", async () => {
+    const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
+    const fingerprint = createHash("sha256").update("pat-secondary").digest("hex");
+    await dispatcher.associate(fingerprint, 7010);
+    const first = await dispatcher.execute(
+      fingerprint,
+      "GET",
+      "https://api.github.com/repos/a/b",
+      async () => new Response(JSON.stringify({ message: "You have exceeded a secondary rate limit." }), {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "1200", "x-ratelimit-resource": "core" }
+      })
+    );
+    expect(first.status).toBe(403);
+    const retry = vi.fn().mockResolvedValue(new Response("{}"));
+    await expect(dispatcher.execute(
+      fingerprint, "GET", "https://api.github.com/repos/a/b", retry
+    )).rejects.toMatchObject({ status: 429 });
+    expect(retry).not.toHaveBeenCalled();
+    await expect(dispatcher.getRateLimitBudgetForToken("pat-secondary"))
+      .resolves.toMatchObject({ remaining: 1200, retryAfterSeconds: expect.any(Number) });
+  });
+
+  it("does not treat an ordinary permission-denied 403 as a secondary rate limit", async () => {
+    const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
+    const fingerprint = createHash("sha256").update("pat-forbidden").digest("hex");
+    await dispatcher.associate(fingerprint, 7011);
+    const first = await dispatcher.execute(
+      fingerprint,
+      "GET",
+      "https://api.github.com/repos/private/repository",
+      async () => new Response(JSON.stringify({ message: "Resource not accessible by integration" }), {
+        status: 403,
+        headers: { "x-ratelimit-remaining": "1200", "x-ratelimit-resource": "core" }
+      })
+    );
+    expect(first.status).toBe(403);
+    const next = vi.fn().mockResolvedValue(new Response("{}"));
+    await expect(dispatcher.execute(
+      fingerprint, "GET", "https://api.github.com/repos/private/repository", next
+    )).resolves.toMatchObject({ status: 200 });
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it("persists rate-limit response headers by authenticated account, not PAT", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
