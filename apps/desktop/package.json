@@ -14,12 +14,8 @@
     "test": "vitest run",
     "package:win": "npm run build && electron-builder --win dir"
   },
-  "dependencies": {
-    "@github-pk/shared": "0.1.0"
-  },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "@types/vite": "^6.0.0",
     "concurrently": "^9.1.2",
     "electron": "^37.2.0",
     "electron-builder": "^26.0.12",
