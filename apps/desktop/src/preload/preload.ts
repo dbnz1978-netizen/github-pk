@@ -12,6 +12,7 @@ const api: DesktopApi = {
   removeConnection: (id: string) => ipcRenderer.invoke("connections:remove", id),
   openConnectionForm: (id?: string) => ipcRenderer.invoke("connections:open-form", id),
   chooseLocalFolder: () => ipcRenderer.invoke("connections:choose-folder"),
+  countFolderFiles: (folderPath: string) => ipcRenderer.invoke("connections:count-folder-files", folderPath),
   onConnectionsChanged: (callback: () => void) => {
     const listener = () => callback();
     ipcRenderer.on("connections:changed", listener);
