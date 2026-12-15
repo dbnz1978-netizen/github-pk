@@ -29,6 +29,9 @@ export interface DesktopApi {
   chooseLocalFolder(): Promise<string | null>;
   countFolderFiles(folderPath: string): Promise<number | null>;
   onConnectionsChanged(callback: () => void): () => void;
+  getSettings(): Promise<AppSettings>;
+  saveSettings(settings: AppSettings): Promise<void>;
+  openSettingsWindow(): Promise<void>;
 }
 
 export type ConnectionRuntimeStatus =
