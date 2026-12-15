@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;" />
+    <title>Настройки — GitHub PK</title>
+  </head>
+  <body>
+    <main class="settings-page">
+      <div class="eyebrow">GITHUB PK</div>
+      <h1>Настройки</h1>
+      <form id="settings-form">
+        <section class="settings-section">
+          <h2>Уведомления</h2>
+          <label class="toggle-row"><span>Речевые уведомления</span><input id="speech" type="checkbox" /></label>
+          <label class="toggle-row"><span>Windows-уведомления</span><input id="windows-notifications" type="checkbox" /></label>
+          <div class="toggle-row"><span>Режим «Не беспокоить»</span><button id="dnd" type="button" class="secondary-button">Выключен</button></div>
+        </section>
+        <section class="settings-section">
+          <h2>Работа приложения</h2>
+          <label>Интервал цикла проверки GitHub
+            <select id="interval">
+              <option value="5">5 секунд</option>
+              <option value="10">10 секунд</option>
+              <option value="15">15 секунд</option>
+              <option value="30">30 секунд</option>
+            </select>
+          </label>
+          <label class="toggle-row"><span>Запускать вместе с Windows</span><input id="startup" type="checkbox" /></label>
+          <label class="toggle-row"><span>Сворачивать в системный трей</span><input id="tray" type="checkbox" /></label>
+          <label>Исключённые расширения
+            <textarea id="extensions" rows="4" spellcheck="false"></textarea>
+          </label>
+          <p class="hint">Разделяйте расширения запятыми или переносами строк. Пример: .jpg, .png, .zip</p>
+        </section>
+        <section class="settings-section">
+          <h2>Информация и обслуживание</h2>
+          <div class="info-row"><span>Версия приложения</span><strong id="version">Загрузка…</strong></div>
+          <div class="info-row"><span>Репозиторий проекта</span><button id="repository-link" type="button" class="text-button">Открыть GitHub ↗</button></div>
+        </section>
+        <div id="settings-error" class="form-error" role="alert" hidden></div>
+        <div class="form-actions">
+          <button id="cancel" type="button" class="secondary-button">Отмена</button>
+          <button id="save" type="submit" class="primary-button">Сохранить</button>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="./settings.ts"></script>
+  </body>
+</html>
