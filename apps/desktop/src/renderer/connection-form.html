@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;" />
+    <title>Подключение — GitHub PK</title>
+  </head>
+  <body>
+    <main class="form-page">
+      <div class="eyebrow">GITHUB PK · ПОДКЛЮЧЕНИЕ</div>
+      <h1 id="form-title">Новое подключение</h1>
+      <p class="form-intro">Укажите репозиторий GitHub и существующую локальную папку. Основная ветка определяется автоматически.</p>
+      <form id="connection-form" novalidate>
+        <label>Название подключения<input id="name" required maxlength="120" autocomplete="off" /></label>
+        <label>Описание <span class="optional">необязательно</span><textarea id="description" rows="2" maxlength="1000"></textarea></label>
+        <section class="form-section">
+          <h2>Доступ к GitHub</h2>
+          <label>Fine-grained Personal Access Token
+            <div class="token-row">
+              <input id="token" type="password" autocomplete="off" spellcheck="false" />
+              <button id="show-token" type="button" class="secondary-button">Показать</button>
+            </div>
+          </label>
+          <div id="token-status" class="inline-status">Введите токен для проверки доступа.</div>
+          <div class="field-grid">
+            <label>Владелец<input id="owner" required autocomplete="off" /></label>
+            <label>Название репозитория<input id="repository" required autocomplete="off" /></label>
+          </div>
+          <div class="hint">Токен должен иметь разрешение Contents: Read and write для выбранного репозитория.</div>
+        </section>
+        <section class="form-section">
+          <h2>Локальная папка</h2>
+          <div class="token-row">
+            <input id="local-path" readonly placeholder="Выберите существующую папку" />
+            <button id="choose-folder" type="button" class="secondary-button">Обзор…</button>
+          </div>
+        </section>
+        <div id="form-error" class="form-error" role="alert" hidden></div>
+        <div class="form-actions">
+          <button id="cancel" type="button" class="secondary-button">Отмена</button>
+          <button id="save" type="submit" class="primary-button">Сохранить подключение</button>
+        </div>
+      </form>
+    </main>
+    <script type="module" src="./connection-form.ts"></script>
+  </body>
+</html>
