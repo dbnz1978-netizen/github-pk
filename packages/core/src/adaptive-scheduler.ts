@@ -72,9 +72,11 @@ export function planPolling(
     .map((connection, index) => {
       const staggerMs = Math.floor((index / active.length) * intervalMs);
       const firstCheckAt = options.now + staggerMs;
-      const dueAt = connection.lastCheckedAt === undefined
-        ? firstCheckAt
-        : Math.max(connection.lastCheckedAt + intervalMs, firstCheckAt);
+      const dueAt = connection.pendingOperations > 0
+        ? options.now
+        : connection.lastCheckedAt === undefined
+          ? firstCheckAt
+          : Math.max(connection.lastCheckedAt + intervalMs, firstCheckAt);
       return { connection, dueAt, priority: connection.pendingOperations > 0 ? 0 : 1 };
     })
     .sort((a, b) => a.priority - b.priority || a.dueAt - b.dueAt || a.connection.id.localeCompare(b.connection.id));
