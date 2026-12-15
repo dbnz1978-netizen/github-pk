@@ -100,5 +100,7 @@ describe("GitHub API dispatcher", () => {
     expect(save.mock.calls.at(-1)?.[0]).toMatchObject({
       "7003": { accountId: 7003, resources: { core: { remaining: 4999, limit: 5000 } } }
     });
+    await dispatcher.associate("pat-d", 7003);
+    await expect(dispatcher.getRateLimitBudgetForToken("pat-d")).resolves.toMatchObject({ remaining: 4999 });
   });
 });
