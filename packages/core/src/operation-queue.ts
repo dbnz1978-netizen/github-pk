@@ -9,6 +9,8 @@ export type SyncOperationState = "pending" | "in-progress";
 
 export interface SyncQueueItem {
   id: string;
+  localFingerprint?: { size: number; modifiedAt?: number; contentHash?: string };
+  remoteFingerprint?: { size: number; gitObjectSha: string };
   type: SyncOperationType;
   path: string;
   size: number;
@@ -33,11 +35,22 @@ export function reconcileSyncQueue(
       : remote.files.get(action.path) ?? local.files.get(action.path);
     const size = action.type === "delete-local" || action.type === "delete-remote" ? 0 : source?.size;
     if (size === undefined) throw new Error(`Не удалось определить размер файла для операции: ${action.path}`);
+    const localFile = local.files.get(action.path);
+    const remoteFile = remote.files.get(action.path);
     desired.set(action.path, {
       id: `${action.type}:${action.path}`,
       type: action.type,
       path: action.path,
-      size
+      size,
+      ...(localFile ? { localFingerprint: {
+        size: localFile.size,
+        ...(localFile.modifiedAt === undefined ? {} : { modifiedAt: localFile.modifiedAt }),
+        ...(localFile.contentHash === undefined ? {} : { contentHash: localFile.contentHash })
+      } } : {}),
+      ...(remoteFile ? { remoteFingerprint: {
+        size: remoteFile.size,
+        gitObjectSha: remoteFile.gitObjectSha ?? ""
+      } } : {})
     });
   }
 
