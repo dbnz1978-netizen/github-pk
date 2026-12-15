@@ -1,7 +1,5 @@
 import {
   buildOperationBatches,
-  buildInitialLocalPriorityPlan,
-  buildIncrementalMirrorPlan,
   buildMirrorBaseline,
   createRemoteSnapshot,
   evaluateFilePolicy,
@@ -221,12 +219,10 @@ export class SyncExecutionService {
       });
       const remoteSnapshot = createRemoteSnapshot(remoteEntries).snapshot;
       if (finalLocal.snapshot.complete && remoteSnapshot.complete) {
-        const previous = await this.states.load(connectionId);
-        const remainingPlan = previous
-          ? buildIncrementalMirrorPlan(finalLocal.snapshot, remoteSnapshot, previous.baseline)
-          : buildInitialLocalPriorityPlan(finalLocal.snapshot, remoteSnapshot);
-        const onlyMetadataRemains = remainingPlan.actions.every(action => action.type === "metadata-only");
-        if (onlyMetadataRemains && remainingPlan.counts.conflicts === 0) {
+        if (snapshotsAreAligned(
+          finalLocal.snapshot, remoteSnapshot,
+          new Set(settings.excludedExtensions.map(value => value.toLowerCase()))
+        )) {
           await this.states.save(connectionId, {
             local: finalLocal.snapshot,
             remote: remoteSnapshot,
@@ -258,4 +254,21 @@ async function* readableStreamToAsyncIterable(stream: ReadableStream<Uint8Array>
 
 function safeError(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 500) : "Неизвестная ошибка операции.";
+}
+
+function snapshotsAreAligned(
+  local: SideSnapshot,
+  remote: SideSnapshot,
+  excludedExtensions: ReadonlySet<string>
+): boolean {
+  const paths = new Set([...local.files.keys(), ...remote.files.keys()]);
+  for (const filePath of paths) {
+    const localFile = local.files.get(filePath);
+    const remoteFile = remote.files.get(filePath);
+    if (!localFile || !remoteFile) return false;
+    if (localFile.unsupported || remoteFile.unsupported) continue;
+    if (evaluateFilePolicy(localFile, excludedExtensions).transferContent
+      && localFile.gitObjectSha !== remoteFile.gitObjectSha) return false;
+  }
+  return true;
 }
