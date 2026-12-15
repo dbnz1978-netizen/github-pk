@@ -1,0 +1,146 @@
+export interface AccountRateLimitState {
+  accountId: number;
+  resources: Record<string, { limit?: number; remaining?: number; used?: number; resetAt?: number }>;
+  secondaryBlockedUntil?: number;
+  lastWriteAt: number;
+  updatedAt: number;
+}
+export type ApiRateLimitState = Record<string, AccountRateLimitState>;
+
+interface QueueState {
+  tail: Promise<void>;
+  lastWriteAt: number;
+}
+
+/** One request queue and one persisted quota budget per authenticated GitHub account. */
+export class GitHubApiDispatcher {
+  private readonly tokenAccounts = new Map<string, string>();
+  private readonly queues = new Map<string, QueueState>();
+  private state: ApiRateLimitState = {};
+  private ready: Promise<void> = Promise.resolve();
+  private save?: (state: ApiRateLimitState) => Promise<void>;
+
+  constructor(
+    private readonly writeIntervalMs = 1000,
+    private readonly sleep: (milliseconds: number) => Promise<void> =
+      milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+  ) {}
+
+  setPersistence(
+    load: () => Promise<ApiRateLimitState>,
+    save: (state: ApiRateLimitState) => Promise<void>
+  ): void {
+    this.save = save;
+    this.ready = load().then(state => {
+      this.state = state ?? {};
+      for (const [key, value] of Object.entries(this.state)) {
+        this.queues.set(key, { tail: Promise.resolve(), lastWriteAt: value.lastWriteAt ?? 0 });
+      }
+    });
+  }
+
+  async associate(tokenFingerprint: string, accountId: number): Promise<void> {
+    await this.ready;
+    const accountKey = String(accountId);
+    const tokenKey = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
+    const previousQueue = this.queues.get(tokenKey);
+    let queue = this.queues.get(accountKey);
+    if (!queue) {
+      queue = { tail: Promise.resolve(), lastWriteAt: 0 };
+      this.queues.set(accountKey, queue);
+    }
+    if (previousQueue && previousQueue !== queue) {
+      queue.lastWriteAt = Math.max(queue.lastWriteAt, previousQueue.lastWriteAt);
+      queue.tail = Promise.all([queue.tail, previousQueue.tail]).then(() => undefined);
+      this.queues.delete(tokenKey);
+    }
+    const previous = this.state[tokenKey];
+    const current = this.state[accountKey];
+    this.state[accountKey] = {
+      accountId,
+      resources: { ...(previous?.resources ?? {}), ...(current?.resources ?? {}) },
+      secondaryBlockedUntil: Math.max(previous?.secondaryBlockedUntil ?? 0, current?.secondaryBlockedUntil ?? 0) || undefined,
+      lastWriteAt: Math.max(previous?.lastWriteAt ?? 0, current?.lastWriteAt ?? 0, queue.lastWriteAt),
+      updatedAt: Date.now()
+    };
+    delete this.state[tokenKey];
+    this.tokenAccounts.set(tokenFingerprint, accountKey);
+    await this.persist();
+  }
+
+  async execute(
+    tokenFingerprint: string,
+    method: string,
+    url: string,
+    operation: () => Promise<Response>
+  ): Promise<Response> {
+    await this.ready;
+    const key = this.tokenAccounts.get(tokenFingerprint) ?? `token:${tokenFingerprint}`;
+    let queue = this.queues.get(key);
+    if (!queue) {
+      queue = { tail: Promise.resolve(), lastWriteAt: this.state[key]?.lastWriteAt ?? 0 };
+      this.queues.set(key, queue);
+    }
+    let release!: () => void;
+    const previous = queue.tail;
+    queue.tail = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try {
+      const resource = /\/search\//i.test(url) ? "search" : "core";
+      const account = this.state[key];
+      const budget = account?.resources[resource];
+      if (account?.secondaryBlockedUntil && account.secondaryBlockedUntil > Date.now()) {
+        throw new Error(`GitHub secondary rate limit active until ${account.secondaryBlockedUntil}.`);
+      }
+      if (budget?.remaining === 0 && budget.resetAt && budget.resetAt * 1000 > Date.now()) {
+        throw new Error(`GitHub ${resource} rate limit exhausted until ${budget.resetAt}.`);
+      }
+      if (method !== "GET") {
+        const wait = Math.max(0, this.writeIntervalMs - (Date.now() - queue.lastWriteAt));
+        if (wait > 0) await this.sleep(wait);
+      }
+      const response = await operation();
+      const number = (name: string): number | undefined => {
+        const raw = response.headers.get(name);
+        if (raw === null) return undefined;
+        const value = Number(raw);
+        return Number.isFinite(value) ? value : undefined;
+      };
+      const remaining = number("x-ratelimit-remaining");
+      const responseResource = response.headers.get("x-ratelimit-resource") ?? resource;
+      const retryRaw = response.headers.get("retry-after");
+      const retry = retryRaw === null ? undefined : Number(retryRaw);
+      const isLimit = response.status === 429 || (response.status === 403 &&
+        (remaining === 0 || retryRaw !== null));
+      const current = this.state[key] ?? {
+        accountId: Number(key) || 0, resources: {}, lastWriteAt: 0, updatedAt: Date.now()
+      };
+      this.state[key] = {
+        ...current,
+        resources: remaining === undefined ? current.resources : {
+          ...current.resources,
+          [responseResource]: {
+            limit: number("x-ratelimit-limit"), remaining,
+            used: number("x-ratelimit-used"), resetAt: number("x-ratelimit-reset")
+          }
+        },
+        ...(isLimit ? {
+          secondaryBlockedUntil: Date.now() + (Number.isFinite(retry)
+            ? Math.max(0, retry!) * 1000 : 60_000)
+        } : {}),
+        lastWriteAt: method === "GET" ? queue.lastWriteAt : (queue.lastWriteAt = Date.now()),
+        updatedAt: Date.now()
+      };
+      await this.persist();
+      return response;
+    } finally {
+      release();
+    }
+  }
+
+  private async persist(): Promise<void> {
+    if (this.save) await this.save(structuredClone(this.state));
+  }
+}
+
+export const sharedGitHubApiDispatcher = new GitHubApiDispatcher();
