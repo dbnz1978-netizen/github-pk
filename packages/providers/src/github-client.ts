@@ -133,7 +133,6 @@ export class GitHubClient {
         else if (cached.lastModified) headers.set("If-Modified-Since", cached.lastModified);
       }
 
-      if (method !== "GET") await this.waitForWriteSlot();
       let response: Response;
       try {
         response = await sharedGitHubApiDispatcher.execute(
