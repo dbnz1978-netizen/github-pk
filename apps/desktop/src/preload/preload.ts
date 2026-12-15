@@ -7,6 +7,7 @@ const api: DesktopApi = {
   listConnections: () => ipcRenderer.invoke("connections:list"),
   previewSync: connectionId => ipcRenderer.invoke("connections:sync-preview", connectionId),
   executeSync: connectionId => ipcRenderer.invoke("connections:sync-execute", connectionId),
+  setConnectionEnabled: (connectionId, enabled) => ipcRenderer.invoke("connections:set-enabled", connectionId, enabled),
   validateToken: (token: string) => ipcRenderer.invoke("connections:validate-token", token),
   addConnection: (draft: ConnectionDraft) => ipcRenderer.invoke("connections:add", draft),
   updateConnection: (id: string, changes: Partial<ConnectionDraft>) =>
