@@ -30,6 +30,36 @@ describe("removable folder recovery classification", () => {
 });
 
 describe("SyncRuntimeCoordinator removable-drive watcher recovery", () => {
+  it("notifies the renderer when a connection status changes", async () => {
+    const temp = await mkdtemp(path.join(os.tmpdir(), "github-pk-status-"));
+    const missingFolder = path.join(temp, "missing");
+    let records: ConnectionRecord[] = [{
+      id: "connection-1", name: "Status", description: "", owner: "owner", repository: "repo",
+      branch: "main", localPath: missingFolder, tokenId: "token-1", enabled: true, hidden: false,
+      notificationsEnabled: true, collapsed: false, order: 0, runtimeStatus: "working"
+    }];
+    const connections = {
+      load: vi.fn(async () => records),
+      save: vi.fn(async (next: ConnectionRecord[]) => { records = next; })
+    };
+    const watchImpl = (() => {
+      throw Object.assign(new Error("missing folder"), { code: "ENOENT" });
+    }) as unknown as typeof import("node:fs").watch;
+    const coordinator = new SyncRuntimeCoordinator(
+      connections as never, {} as never, {} as never, {} as never,
+      {} as never, {} as never, {} as never, watchImpl
+    );
+    const listener = vi.fn();
+    coordinator.setStatusListener(listener);
+    try {
+      await coordinator.refreshConnections();
+      expect(listener).toHaveBeenCalledWith("connection-1", "folder-unavailable");
+    } finally {
+      await coordinator.stop();
+      await rm(temp, { recursive: true, force: true });
+    }
+  });
+
   it("recreates a watcher after the selected folder disappears and returns", async () => {
     const temp = await mkdtemp(path.join(os.tmpdir(), "github-pk-watch-"));
     const root = path.join(temp, "removable");
@@ -112,4 +142,3 @@ describe("SyncRuntimeCoordinator interrupted queue recovery", () => {
     }
   });
 });
-

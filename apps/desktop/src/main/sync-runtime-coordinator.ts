@@ -27,6 +27,7 @@ export class SyncRuntimeCoordinator {
   private pollTimer: NodeJS.Timeout | undefined;
   private pollBusy = false;
   private started = false;
+  private statusListener: ((connectionId: string, status: ConnectionRecord["runtimeStatus"]) => void) | undefined;
 
   constructor(
     private readonly connections: ConnectionStore,
@@ -45,6 +46,12 @@ export class SyncRuntimeCoordinator {
     await this.recoverInterruptedQueues();
     await this.refreshConnections();
     await this.restartPolling();
+  }
+
+  setStatusListener(
+    listener: ((connectionId: string, status: ConnectionRecord["runtimeStatus"]) => void) | undefined
+  ): void {
+    this.statusListener = listener;
   }
 
   async stop(): Promise<void> {
@@ -222,10 +229,12 @@ export class SyncRuntimeCoordinator {
     status: ConnectionRecord["runtimeStatus"]
   ): Promise<void> {
     const records = await this.connections.load();
-    if (!records.some(item => item.id === connectionId)) return;
+    const current = records.find(item => item.id === connectionId);
+    if (!current || current.runtimeStatus === status) return;
     await this.connections.save(records.map(item => item.id === connectionId
       ? { ...item, runtimeStatus: status }
       : item));
+    this.statusListener?.(connectionId, status);
   }
 }
 
