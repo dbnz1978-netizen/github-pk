@@ -63,6 +63,7 @@ export interface DesktopApi {
   listConnections(): Promise<ConnectionRecord[]>;
   previewSync(connectionId: string): Promise<SyncPlanPreview>;
   executeSync(connectionId: string): Promise<SyncExecutionResult>;
+  setConnectionEnabled(connectionId: string, enabled: boolean): Promise<ConnectionRecord>;
   validateToken(token: string): Promise<{ login: string; id: number }>;
   addConnection(draft: ConnectionDraft): Promise<ConnectionRecord>;
   updateConnection(id: string, changes: Partial<ConnectionDraft>): Promise<ConnectionRecord>;
