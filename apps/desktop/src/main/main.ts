@@ -183,6 +183,7 @@ function registerIpc(): void {
   ipcMain.handle("connections:remove", async (_event, id: unknown) => {
     const connectionId = requireString(id, "id");
     await connectionService.remove(connectionId);
+    syncPlanningService.invalidateLocalSnapshot(connectionId);
     await mirrorStateStore.delete(connectionId);
     await syncQueueStore.delete(connectionId);
     await syncRuntimeCoordinator.refreshConnections();
