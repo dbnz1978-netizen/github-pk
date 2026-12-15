@@ -76,6 +76,29 @@ describe("mirror planner", () => {
     expect(incremental.actions).toEqual([]);
   });
 
+  it("does not conflict when both sides have converged to identical Git blob content", () => {
+    const old = file("same.txt", 10, "old");
+    const baseline = new Map([["same.txt", { local: old, remote: { ...old, gitObjectSha: "old-git" } }]]);
+    const localNow = { ...file("same.txt", 11, "new"), gitObjectSha: "same-new-git" };
+    const remoteNow = { ...file("same.txt", 11, "remote-sha256"), gitObjectSha: "same-new-git" };
+    const plan = buildIncrementalMirrorPlan(
+      snapshot("local", [localNow]), snapshot("remote", [remoteNow]), baseline
+    );
+    expect(plan.actions).toEqual([]);
+  });
+
+  it("tracks excluded and oversized files as metadata instead of creating content conflicts", () => {
+    const old = { ...file("photo.jpg", 10, "old"), gitObjectSha: "old-git" };
+    const localNow = { ...file("photo.jpg", 11, "local"), gitObjectSha: "local-git" };
+    const remoteNow = { ...file("photo.jpg", 12, "remote"), gitObjectSha: "remote-git" };
+    const plan = buildIncrementalMirrorPlan(
+      snapshot("local", [localNow]), snapshot("remote", [remoteNow]),
+      new Map([["photo.jpg", { local: old, remote: old }]])
+    );
+    expect(plan.counts.conflicts).toBe(0);
+    expect(plan.counts.metadataOnly).toBe(1);
+  });
+
   it("detects concurrent edits rather than silently overwriting either side", () => {
     const old = file("same.txt", 10, "old");
     const baseline = new Map([["same.txt", { local: old, remote: old }]]);

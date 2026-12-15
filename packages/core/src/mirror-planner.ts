@@ -92,6 +92,12 @@ export function buildIncrementalMirrorPlan(
 
     if (localNow && remoteNow) {
       if (!localChanged && !remoteChanged) continue;
+      if (localNow.gitObjectSha && remoteNow.gitObjectSha
+        && localNow.gitObjectSha === remoteNow.gitObjectSha) continue;
+      if (!transferAllowed(localNow) || !transferAllowed(remoteNow)) {
+        actions.push(metadataAction(localNow));
+        continue;
+      }
       if (localChanged && remoteChanged) {
         actions.push({ type: "conflict", path: filePath, reason: "both-sides-changed" });
       } else if (localChanged) {

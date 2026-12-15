@@ -148,7 +148,9 @@ export async function scanLocalFolder(
         const policy = evaluateFilePolicy(record, excluded);
         if (policy.transferContent) {
           try {
-            record.contentHash = await hashStableFile(absolutePath, before);
+            const hashes = await hashStableFile(absolutePath, before);
+            record.contentHash = hashes.sha256;
+            record.gitObjectSha = hashes.gitObjectSha;
           } catch (error) {
             complete = false;
             issues.push({ path: relative, message: safeError(error) });
@@ -171,7 +173,7 @@ export async function scanLocalFolder(
 async function hashStableFile(
   filePath: string,
   expected: Awaited<ReturnType<typeof lstat>>
-): Promise<string> {
+): Promise<{ sha256: string; gitObjectSha: string }> {
   const handle = await open(filePath, "r");
   try {
     const opened = await handle.stat();
@@ -184,14 +186,19 @@ async function hashStableFile(
     }
 
     const hash = createHash("sha256");
+    const gitHash = createHash("sha1");
+    gitHash.update(Buffer.from(`blob ${opened.size}\0`, "utf8"));
     const stream = handle.createReadStream({ autoClose: false, highWaterMark: 256 * 1024 });
-    for await (const chunk of stream) hash.update(chunk);
+    for await (const chunk of stream) {
+      hash.update(chunk);
+      gitHash.update(chunk);
+    }
 
     const after = await handle.stat();
     if (after.size !== opened.size || after.mtimeMs !== opened.mtimeMs) {
       throw new Error("Файл изменился во время вычисления контрольной суммы.");
     }
-    return hash.digest("hex");
+    return { sha256: hash.digest("hex"), gitObjectSha: gitHash.digest("hex") };
   } finally {
     await handle.close().catch(() => undefined);
   }
