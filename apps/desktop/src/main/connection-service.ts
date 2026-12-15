@@ -150,7 +150,8 @@ export class ConnectionService {
       repository: draft.repository.trim(),
       branch: validated.repository.defaultBranch,
       localPath: path.resolve(draft.localPath),
-      tokenId: tokenResult.tokenId
+      tokenId: tokenResult.tokenId,
+      ...(current.enabled && current.tokenId !== tokenResult.tokenId ? { runtimeStatus: "starting" as const } : {})
     };
     try {
       await this.connections.save(existing.map(item => item.id === id ? updated : item));
