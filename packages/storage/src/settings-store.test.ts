@@ -14,6 +14,8 @@ describe("settings store", () => {
     root = await mkdtemp(path.join(os.tmpdir(), "github-pk-settings-"));
     const store = new SettingsStore(new PortableJsonStore(root));
     await expect(store.load()).resolves.toEqual(DEFAULT_APP_SETTINGS);
+    expect(DEFAULT_APP_SETTINGS.speechNotificationsEnabled).toBe(false);
+    expect(DEFAULT_APP_SETTINGS.windowsNotificationsEnabled).toBe(true);
   });
 
   it("persists validated settings", async () => {
