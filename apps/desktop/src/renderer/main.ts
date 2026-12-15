@@ -119,18 +119,18 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
         `Проблемы проверки: ${plan.issues.length}`,
         "",
         `Операций подготовлено: ${plan.queueCount}`
-      ].join("\\n");
+      ].join("\n");
       if (plan.queueCount === 0) {
-        window.alert(preview + "\\n\\nИзменений для выполнения нет.");
+        window.alert(preview + "\n\nИзменений для выполнения нет.");
         return;
       }
       const warning = plan.deleteLocal + plan.deleteRemote > 0
-        ? "\\n\\nВНИМАНИЕ: план содержит удаления. Проверьте список перед подтверждением."
+        ? "\n\nВНИМАНИЕ: план содержит удаления. Проверьте список перед подтверждением."
         : "";
-      if (!window.confirm(preview + warning + "\\n\\nВыполнить показанные операции?")) return;
+      if (!window.confirm(preview + warning + "\n\nВыполнить показанные операции?")) return;
       const result = await window.githubPk.executeSync(connection.id);
       window.alert(
-        `Синхронизация завершена.\\nВыполнено операций: ${result.completed}.\\nОсталось в очереди: ${result.remaining}.\\nЗагрузок: ${result.uploaded}.\\nСкачиваний: ${result.downloaded}.\\nУдалено локально: ${result.deletedLocal}.\\nУдалено в GitHub: ${result.deletedRemote}.`
+        `Синхронизация завершена.\nВыполнено операций: ${result.completed}.\nОсталось в очереди: ${result.remaining}.\nЗагрузок: ${result.uploaded}.\nСкачиваний: ${result.downloaded}.\nУдалено локально: ${result.deletedLocal}.\nУдалено в GitHub: ${result.deletedRemote}.`
       );
       await renderConnections();
     });
