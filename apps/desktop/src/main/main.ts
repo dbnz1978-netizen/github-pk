@@ -7,6 +7,8 @@ import { ConnectionService } from "./connection-service";
 import { SyncPlanningService } from "./sync-planning-service";
 import { SyncExecutionService } from "./sync-execution-service";
 import { SyncRuntimeCoordinator } from "./sync-runtime-coordinator";
+import { GitHubApiStateStore } from "@github-pk/storage";
+import { sharedGitHubApiDispatcher } from "@github-pk/providers";
 
 const isDev = !app.isPackaged;
 const portableRoot = isDev
@@ -19,6 +21,11 @@ const connectionStore = new ConnectionStore(portableStore);
 const settingsStore = new SettingsStore(portableStore);
 const mirrorStateStore = new MirrorStateStore(portableStore);
 const syncQueueStore = new SyncQueueStore(portableStore);
+const githubApiStateStore = new GitHubApiStateStore(portableStore);
+sharedGitHubApiDispatcher.setPersistence(
+  () => githubApiStateStore.load(),
+  state => githubApiStateStore.save(state)
+);
 const connectionService = new ConnectionService(connectionStore, tokenStore);
 const syncPlanningService = new SyncPlanningService(
   connectionStore, tokenStore, settingsStore, mirrorStateStore, syncQueueStore
