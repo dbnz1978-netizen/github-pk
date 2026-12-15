@@ -11,7 +11,8 @@ export default defineConfig({
       input: {
         main: "src/renderer/index.html",
         connectionForm: "src/renderer/connection-form.html",
-        settings: "src/renderer/settings.html"
+        settings: "src/renderer/settings.html",
+        help: "src/renderer/help.html"
       }
     }
   },
