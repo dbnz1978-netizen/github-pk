@@ -35,7 +35,8 @@ export class SyncRuntimeCoordinator {
     private readonly planning: SyncPlanningService,
     private readonly execution: SyncExecutionService,
     private readonly queues: SyncQueueStore,
-    private readonly tokens: PortableTokenStore
+    private readonly tokens: PortableTokenStore,
+    private readonly watchImpl: typeof watch = watch
   ) {}
 
   async start(): Promise<void> {
@@ -80,7 +81,7 @@ export class SyncRuntimeCoordinator {
     for (const connection of enabled.values()) {
       if (this.watchers.has(connection.id)) continue;
       try {
-        const watcher = watch(connection.localPath, { recursive: true }, () => {
+        const watcher = this.watchImpl(connection.localPath, { recursive: true }, () => {
           this.planning.invalidateLocalSnapshot(connection.id);
           this.schedule(connection.id);
         });
