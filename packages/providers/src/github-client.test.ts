@@ -43,6 +43,30 @@ describe("GitHub client", () => {
     expect(headers.get("If-None-Match")).toBe('"user-v1"');
   });
 
+  it("shares the write queue across different PATs validated for the same account", async () => {
+    const fetchOne = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ login: "shared-user", id: 987654 }))
+      .mockResolvedValueOnce(response({ sha: "blob-one" }));
+    const fetchTwo = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ login: "shared-user", id: 987654 }))
+      .mockResolvedValueOnce(response({ sha: "blob-two" }));
+    const sleepOne = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const sleepTwo = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
+    const first = new GitHubClient("pat-account-one", fetchOne, 1000, sleepOne);
+    const second = new GitHubClient("pat-account-two", fetchTwo, 1000, sleepTwo);
+
+    await Promise.all([first.validateToken(), second.validateToken()]);
+    await Promise.all([
+      first.createBlob("owner", "repo", "YQ=="),
+      second.createBlob("owner", "repo", "Yg==")
+    ]);
+
+    expect(fetchOne).toHaveBeenCalledTimes(2);
+    expect(fetchTwo).toHaveBeenCalledTimes(2);
+    expect(sleepOne.mock.calls.length + sleepTwo.mock.calls.length).toBe(1);
+    expect([...sleepOne.mock.calls, ...sleepTwo.mock.calls][0]?.[0]).toBe(1000);
+  });
+
   it("creates a private user repository with an initialized default branch", async () => {
     const created = { full_name: "tester/new-repo", default_branch: "main", private: true, archived: false };
     const fetchMock = vi.fn<typeof fetch>()
