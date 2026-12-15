@@ -72,6 +72,6 @@ describe("safe local file operations", () => {
   it("rejects traversal paths before accessing the filesystem", async () => {
     const folder = await createRoot();
     await expect(writeLocalFileAtomically(folder, "../escape.txt", chunks(Buffer.from("x")), 1, gitBlobSha(Buffer.from("x")), null))
-      .rejects.toThrow("не поддерживается");
+      .rejects.toThrow("переходный сегмент");
   });
 });

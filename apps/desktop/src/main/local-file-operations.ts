@@ -128,6 +128,9 @@ export async function writeLocalFileAtomically(
     if (current?.isSymbolicLink() || (current && !current.isFile())) {
       throw new Error("Целевой путь стал ссылкой или специальным объектом.");
     }
+    if (expectedExisting) {
+      for await (const _chunk of readStableLocalFile(rootPath, relativePath, expectedExisting)) { /* verify immediately before replacement */ }
+    }
     await rename(temporary, target);
   } catch (error) {
     await handle.close().catch(() => undefined);
