@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { sharedGitHubApiDispatcher } from "./github-api-dispatcher.js";
+import { GitHubApiBudgetBlockedError, sharedGitHubApiDispatcher } from "./github-api-dispatcher.js";
+export { sharedGitHubApiDispatcher } from "./github-api-dispatcher.js";
 
 export interface GitHubRateLimit {
   limit?: number;
@@ -140,7 +141,19 @@ export class GitHubClient {
       }
 
       if (method !== "GET") await this.waitForWriteSlot();
-      const response = await sharedGitHubApiDispatcher.execute(this.tokenFingerprint, method, url, () => this.fetchImpl(url, { ...init, headers }));
+      let response: Response;
+      try {
+        response = await sharedGitHubApiDispatcher.execute(
+          this.tokenFingerprint, method, url,
+          () => this.fetchImpl(url, { ...init, headers }),
+          this.writeIntervalMs, this.sleepImpl
+        );
+      } catch (error) {
+        if (error instanceof GitHubApiBudgetBlockedError) {
+          throw new GitHubApiError(error.message, error.status, error.rateLimit);
+        }
+        throw error;
+      }
       if (response.status === 304) {
         if (!cached) throw new Error("GitHub returned 304 without a cached response.");
         return cached.body as T;
@@ -156,6 +169,9 @@ export class GitHubClient {
             ? String((body as { message: unknown }).message)
             : `GitHub API request failed with HTTP ${response.status}`;
         const error = new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+        if (isRateLimitResponse(error)) {
+          await sharedGitHubApiDispatcher.recordSecondaryLimit(this.tokenFingerprint, error.rateLimit.retryAfterSeconds);
+        }
         const delay = this.getRateLimitRetryDelay(error, retryAttempt);
         if (isRateLimitResponse(error) && delay !== undefined && delay <= 60_000 && retryAttempt < 2) {
           retryAttempt++;
@@ -275,7 +291,18 @@ export class GitHubClient {
     });
     let retryAttempt = 0;
     while (true) {
-      const response = await sharedGitHubApiDispatcher.execute(this.tokenFingerprint, "GET", url, () => this.fetchImpl(url, { headers }));
+      let response: Response;
+      try {
+        response = await sharedGitHubApiDispatcher.execute(
+          this.tokenFingerprint, "GET", url, () => this.fetchImpl(url, { headers }),
+          this.writeIntervalMs, this.sleepImpl
+        );
+      } catch (error) {
+        if (error instanceof GitHubApiBudgetBlockedError) {
+          throw new GitHubApiError(error.message, error.status, error.rateLimit);
+        }
+        throw error;
+      }
       if (response.ok) {
         if (!response.body) throw new Error("GitHub вернул пустой поток содержимого файла.");
         return response.body;
