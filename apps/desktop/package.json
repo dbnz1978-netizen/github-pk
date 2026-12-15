@@ -28,12 +28,29 @@
     "appId": "ru.githubpk.desktop",
     "productName": "GitHub PK",
     "asar": true,
-    "directories": { "output": "../../release" },
-    "files": ["dist/**/*", "package.json"],
-    "extraMetadata": { "main": "dist/main/main.js" },
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraMetadata": {
+      "main": "dist/main/main.js"
+    },
     "win": {
-      "target": [{ "target": "dir", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "artifactName": "GitHub-PK-${version}-Windows-Portable"
     }
+  },
+  "dependencies": {
+    "@github-pk/shared": "0.1.0"
   }
 }
