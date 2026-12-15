@@ -1,0 +1,53 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #edf0f5;
+  background: #111318;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 860px; min-height: 600px; background: #111318; }
+button { font: inherit; cursor: pointer; }
+#app { min-height: 100vh; }
+.topbar {
+  height: 72px; display: flex; align-items: center; gap: 13px; padding: 0 30px;
+  border-bottom: 1px solid #292d36; background: #171a21;
+}
+.brand-mark {
+  width: 38px; height: 38px; display: grid; place-items: center; border-radius: 11px;
+  color: #111318; background: #f2c94c; font-size: 13px; font-weight: 900; letter-spacing: -.5px;
+}
+.brand-copy { display: flex; flex-direction: column; gap: 3px; }
+.brand-copy strong { font-size: 15px; letter-spacing: .2px; }
+.brand-copy span, .version, footer, .muted-note { color: #858c99; font-size: 12px; }
+.topbar-spacer { flex: 1; }
+.icon-button {
+  width: 36px; height: 36px; border: 1px solid #343946; border-radius: 9px;
+  color: #c9ced8; background: #20242d; font-size: 18px;
+}
+.content { max-width: 1120px; margin: 0 auto; padding: 58px 42px 28px; min-height: calc(100vh - 72px); display: flex; flex-direction: column; }
+.eyebrow { color: #d9b43e; font-size: 10px; font-weight: 800; letter-spacing: 2px; }
+h1 { margin: 13px 0 8px; font-size: 30px; font-weight: 650; letter-spacing: -.8px; }
+.welcome p, .empty-state p { color: #9299a6; font-size: 14px; }
+.welcome-actions { margin-top: 25px; }
+.primary-button {
+  border: 0; border-radius: 9px; padding: 11px 17px; color: #171717;
+  background: #f2c94c; font-weight: 700;
+}
+.primary-button:disabled { opacity: .55; cursor: default; }
+.empty-state {
+  margin-top: 56px; min-height: 270px; border: 1px dashed #343946; border-radius: 15px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  background: #151820;
+}
+.empty-icon {
+  width: 54px; height: 54px; display: grid; place-items: center; border-radius: 16px;
+  background: #292619; color: #f2c94c; font-size: 27px;
+}
+.empty-state h2 { margin: 17px 0 0; font-size: 18px; }
+.empty-state p { margin: 8px 20px 0; }
+.muted-note { margin-top: 20px; }
+footer { margin-top: auto; padding-top: 30px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.text-button { border: 0; padding: 5px; background: transparent; color: #d9b43e; font-size: 12px; }
+.text-button:hover { color: #ffe18a; }
