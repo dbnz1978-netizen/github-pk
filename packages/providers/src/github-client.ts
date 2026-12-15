@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sharedGitHubApiDispatcher } from "./github-api-dispatcher.js";
 
 export interface GitHubRateLimit {
   limit?: number;
