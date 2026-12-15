@@ -85,17 +85,17 @@ export function planPolling(
     };
   }
 
-  const totalPending = active.reduce((sum, connection) => sum + connection.pendingOperations, 0);
+  const totalPending = eligible.reduce((sum, connection) => sum + connection.pendingOperations, 0);
   const remainingValues = eligible.map(connection => connection.rateLimit?.remaining)
     .filter((value): value is number => value !== undefined);
   const remaining = globalBudget?.remaining ?? (remainingValues.length ? Math.min(...remainingValues) : undefined);
   const intervalMs = adaptiveInterval(
-    options.intervalSeconds, active.length, totalPending, remaining
+    options.intervalSeconds, eligible.length, totalPending, remaining
   ) * 1000;
 
   const ordered = eligible
     .map((connection, index) => {
-      const staggerMs = Math.floor((index / active.length) * intervalMs);
+      const staggerMs = Math.floor((index / eligible.length) * intervalMs);
       const firstCheckAt = options.now + staggerMs;
       const dueAt = connection.pendingOperations > 0
         ? options.now
