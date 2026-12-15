@@ -25,6 +25,9 @@ export interface DesktopApi {
   addConnection(draft: ConnectionDraft): Promise<ConnectionRecord>;
   updateConnection(id: string, changes: Partial<ConnectionDraft>): Promise<ConnectionRecord>;
   removeConnection(id: string): Promise<void>;
+  openConnectionForm(id?: string): Promise<void>;
+  chooseLocalFolder(): Promise<string | null>;
+  onConnectionsChanged(callback: () => void): () => void;
 }
 
 export type ConnectionRuntimeStatus =
