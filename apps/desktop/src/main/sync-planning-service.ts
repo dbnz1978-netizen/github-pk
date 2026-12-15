@@ -1,0 +1,106 @@
+import type { ConnectionRecord } from "@github-pk/shared";
+import {
+  buildIncrementalMirrorPlan,
+  buildInitialLocalPriorityPlan,
+  buildMirrorBaseline,
+  createRemoteSnapshot,
+  reconcileSyncQueue
+} from "@github-pk/core";
+import type { GitHubClient, GitHubTreeSnapshot } from "@github-pk/providers";
+import {
+  ConnectionStore,
+  MirrorStateStore,
+  SettingsStore,
+  SyncQueueStore,
+  PortableTokenStore
+} from "@github-pk/storage";
+import { scanLocalFolder } from "./local-scanner.js";
+
+export interface SyncPlanPreview {
+  connectionId: string;
+  connectionName: string;
+  firstSync: boolean;
+  localFileCount: number;
+  remoteFileCount: number;
+  upload: number;
+  download: number;
+  deleteLocal: number;
+  deleteRemote: number;
+  metadataOnly: number;
+  conflicts: number;
+  queueCount: number;
+  issues: Array<{ side: "local" | "remote"; path: string; message: string }>;
+  remoteHeadSha: string;
+  remoteTreeSha: string;
+}
+
+export class SyncPlanningService {
+  constructor(
+    private readonly connections: ConnectionStore,
+    private readonly tokens: PortableTokenStore,
+    private readonly settings: SettingsStore,
+    private readonly mirrorStates: MirrorStateStore,
+    private readonly queues: SyncQueueStore,
+    private readonly clientFactory: (token: string) => Pick<GitHubClient, "getDefaultBranchTree"> =
+      token => new (requireGitHubClient())(token)
+  ) {}
+
+  async prepare(connectionId: string): Promise<SyncPlanPreview> {
+    const connection = (await this.connections.load()).find(item => item.id === connectionId);
+    if (!connection) throw new Error("Подключение не найдено.");
+    const token = await this.tokens.read(connection.tokenId);
+    const settings = await this.settings.load();
+    const localResult = await scanLocalFolder(connection.localPath, settings.excludedExtensions);
+    const client = this.clientFactory(token);
+    const tree: GitHubTreeSnapshot = await client.getDefaultBranchTree(
+      connection.owner, connection.repository, connection.branch
+    );
+    const remoteResult = createRemoteSnapshot(tree.entries);
+    if (!localResult.snapshot.complete || !remoteResult.snapshot.complete) {
+      const issueCount = localResult.issues.length + remoteResult.issues.length;
+      throw new Error(`Полный снимок получить не удалось. Планирование остановлено; проблемных объектов: ${issueCount}. Удаления не планируются.`);
+    }
+
+    const previous = await this.mirrorStates.load(connectionId);
+    const plan = previous
+      ? buildIncrementalMirrorPlan(localResult.snapshot, remoteResult.snapshot, previous.baseline)
+      : buildInitialLocalPriorityPlan(localResult.snapshot, remoteResult.snapshot);
+    const currentQueue = await this.queues.load(connectionId);
+    const nextQueue = reconcileSyncQueue(currentQueue, plan, localResult.snapshot, remoteResult.snapshot);
+    await this.queues.save(connectionId, nextQueue);
+
+    if (plan.actions.length === 0 && nextQueue.length === 0) {
+      await this.mirrorStates.save(connectionId, {
+        local: localResult.snapshot,
+        remote: remoteResult.snapshot,
+        baseline: buildMirrorBaseline(localResult.snapshot, remoteResult.snapshot)
+      });
+    }
+
+    return {
+      connectionId,
+      connectionName: connection.name,
+      firstSync: previous === null,
+      localFileCount: localResult.snapshot.files.size,
+      remoteFileCount: remoteResult.snapshot.files.size,
+      upload: plan.counts.upload,
+      download: plan.counts.download,
+      deleteLocal: plan.counts.deleteLocal,
+      deleteRemote: plan.counts.deleteRemote,
+      metadataOnly: plan.counts.metadataOnly,
+      conflicts: plan.counts.conflicts,
+      queueCount: nextQueue.length,
+      issues: [
+        ...localResult.issues.map(issue => ({ side: "local" as const, ...issue })),
+        ...remoteResult.issues.map(issue => ({ side: "remote" as const, ...issue }))
+      ],
+      remoteHeadSha: tree.commitSha,
+      remoteTreeSha: tree.sha
+    };
+  }
+}
+
+function requireGitHubClient(): typeof import("@github-pk/providers").GitHubClient {
+  // Kept in a function so tests can inject a fake client without making a network request.
+  return require("@github-pk/providers").GitHubClient as typeof import("@github-pk/providers").GitHubClient;
+}
