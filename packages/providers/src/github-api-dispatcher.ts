@@ -42,7 +42,11 @@ export class GitHubApiDispatcher {
     this.ready = load().then(state => {
       this.state = state ?? {};
       for (const [key, value] of Object.entries(this.state)) {
-        this.queues.set(key, { tail: Promise.resolve(), lastWriteAt: value.lastWriteAt ?? 0 });
+        if (key.startsWith("token:")) {
+          this.tokenAccounts.set(key.slice("token:".length), String(value.accountId));
+        } else {
+          this.queues.set(key, { tail: Promise.resolve(), lastWriteAt: value.lastWriteAt ?? 0 });
+        }
       }
     });
   }
@@ -71,7 +75,12 @@ export class GitHubApiDispatcher {
       lastWriteAt: Math.max(previous?.lastWriteAt ?? 0, current?.lastWriteAt ?? 0, queue.lastWriteAt),
       updatedAt: Date.now()
     };
-    delete this.state[tokenKey];
+    this.state[tokenKey] = {
+      accountId,
+      resources: {},
+      lastWriteAt: 0,
+      updatedAt: Date.now()
+    };
     this.tokenAccounts.set(tokenFingerprint, accountKey);
     await this.persist();
   }
@@ -173,8 +182,8 @@ export class GitHubApiDispatcher {
 
   private async persist(): Promise<void> {
     if (this.save) {
-      const durable = Object.fromEntries(Object.entries(this.state).filter(([key, value]) =>
-        /^\d+$/.test(key) && value.accountId > 0
+      const durable = Object.fromEntries(Object.entries(this.state).filter(([, value]) =>
+        value.accountId > 0
       ));
       await this.save(structuredClone(durable));
     }
