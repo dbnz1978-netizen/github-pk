@@ -231,18 +231,28 @@ export class GitHubClient {
       Authorization: `Bearer ${this.token}`,
       "X-GitHub-Api-Version": "2022-11-28"
     });
-    const response = await this.fetchImpl(url, { headers });
-    if (!response.ok) {
+    let retryAttempt = 0;
+    while (true) {
+      const response = await this.fetchImpl(url, { headers });
+      if (response.ok) {
+        if (!response.body) throw new Error("GitHub вернул пустой поток содержимого файла.");
+        return response.body;
+      }
       const text = await response.text();
       let body: unknown;
       try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
       const message = typeof body === "object" && body !== null && "message" in body
         ? String((body as { message: unknown }).message)
         : `GitHub API request failed with HTTP ${response.status}`;
-      throw new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+      const error = new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+      const delay = this.getRateLimitRetryDelay(error, retryAttempt);
+      if (isRateLimitResponse(error) && delay !== undefined && delay <= 60_000 && retryAttempt < 2) {
+        retryAttempt++;
+        await this.sleepImpl(delay);
+        continue;
+      }
+      throw error;
     }
-    if (!response.body) throw new Error("GitHub вернул пустой поток содержимого файла.");
-    return response.body;
   }
 
   async createBlobFromStream(
