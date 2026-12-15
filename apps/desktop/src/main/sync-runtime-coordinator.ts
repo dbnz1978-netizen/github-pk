@@ -1,4 +1,5 @@
 import { watch, type FSWatcher } from "node:fs";
+import { lstat } from "node:fs/promises";
 import type { ConnectionRecord } from "@github-pk/shared";
 import { GitHubApiError, sharedGitHubApiDispatcher } from "@github-pk/providers";
 import { planPolling } from "@github-pk/core";
@@ -34,7 +35,8 @@ export class SyncRuntimeCoordinator {
     private readonly planning: SyncPlanningService,
     private readonly execution: SyncExecutionService,
     private readonly queues: SyncQueueStore,
-    private readonly tokens: PortableTokenStore
+    private readonly tokens: PortableTokenStore,
+    private readonly watchImpl: typeof watch = watch
   ) {}
 
   async start(): Promise<void> {
@@ -60,16 +62,26 @@ export class SyncRuntimeCoordinator {
     const enabled = new Map(records.filter(item => item.enabled).map(item => [item.id, item]));
     for (const [id, watched] of this.watchers) {
       const current = enabled.get(id);
-      if (!current || current.localPath !== watched.path) {
+      let rootAvailable = false;
+      if (current && current.localPath === watched.path) {
+        try {
+          const root = await lstat(current.localPath);
+          rootAvailable = root.isDirectory() && !root.isSymbolicLink();
+        } catch {
+          rootAvailable = false;
+        }
+      }
+      if (!current || current.localPath !== watched.path || !rootAvailable) {
         watched.watcher.close();
         this.watchers.delete(id);
+        if (current && !rootAvailable) await this.updateStatus(id, "folder-unavailable");
       }
     }
 
     for (const connection of enabled.values()) {
       if (this.watchers.has(connection.id)) continue;
       try {
-        const watcher = watch(connection.localPath, { recursive: true }, () => {
+        const watcher = this.watchImpl(connection.localPath, { recursive: true }, () => {
           this.planning.invalidateLocalSnapshot(connection.id);
           this.schedule(connection.id);
         });
@@ -107,6 +119,9 @@ export class SyncRuntimeCoordinator {
     this.pollBusy = true;
     let nextDelay = 30_000;
     try {
+      // Reconcile watchers on every polling cycle so removable drives and
+      // temporarily unavailable folders are observed again after reconnect.
+      await this.refreshConnections();
       const [settings, records] = await Promise.all([
         this.settings.load(),
         this.connections.load()
@@ -176,7 +191,9 @@ export class SyncRuntimeCoordinator {
       }
       await this.updateStatus(connectionId, "working");
     } catch (error) {
-      const status = error instanceof GitHubApiError && error.status === 401 ? "paused" : "error";
+      const status = error instanceof GitHubApiError && error.status === 401
+        ? "paused"
+        : isUnavailableFolderError(error) ? "folder-unavailable" : "error";
       await this.updateStatus(connectionId, status);
     } finally {
       this.lastCheckedAt.set(connectionId, Date.now());
@@ -199,4 +216,11 @@ export class SyncRuntimeCoordinator {
       ? { ...item, runtimeStatus: status }
       : item));
   }
+}
+
+/** File-system errors indicating that the selected root/drive is no longer mounted. */
+export function isUnavailableFolderError(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const code = String((error as { code: unknown }).code);
+  return ["ENOENT", "ENOTDIR", "ENODEV", "EIO", "EBUSY"].includes(code);
 }
