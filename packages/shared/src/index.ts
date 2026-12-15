@@ -117,7 +117,7 @@ export interface AppSettings {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   schemaVersion: 1,
   githubPollIntervalSeconds: 30,
-  speechNotificationsEnabled: true,
+  speechNotificationsEnabled: false,
   windowsNotificationsEnabled: true,
   doNotDisturb: false,
   launchAtWindowsStartup: false,

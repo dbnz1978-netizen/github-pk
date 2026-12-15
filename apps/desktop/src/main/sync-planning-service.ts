@@ -111,9 +111,12 @@ export class SyncPlanningService {
     }
 
     const previous = await this.mirrorStates.load(connectionId);
+    const excludedExtensions = new Set(settings.excludedExtensions.map(value => value.toLowerCase()));
     const plan = previous
-      ? buildIncrementalMirrorPlan(localResult.snapshot, remoteResult.snapshot, previous.baseline)
-      : buildInitialLocalPriorityPlan(localResult.snapshot, remoteResult.snapshot);
+      ? buildIncrementalMirrorPlan(
+        localResult.snapshot, remoteResult.snapshot, previous.baseline, excludedExtensions
+      )
+      : buildInitialLocalPriorityPlan(localResult.snapshot, remoteResult.snapshot, excludedExtensions);
     const currentQueue = await this.queues.load(connectionId);
     const nextQueue = reconcileSyncQueue(currentQueue, plan, localResult.snapshot, remoteResult.snapshot);
     await this.queues.save(connectionId, nextQueue);
@@ -150,4 +153,3 @@ export class SyncPlanningService {
     };
   }
 }
-

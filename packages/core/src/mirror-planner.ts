@@ -1,4 +1,4 @@
-import { evaluateFilePolicy } from "./file-policy.js";
+import { DEFAULT_EXCLUDED_EXTENSIONS, evaluateFilePolicy } from "./file-policy.js";
 import type { FileBaseline, MirrorBaseline, SideSnapshot, SnapshotFile } from "./snapshot.js";
 import { sameFileState } from "./snapshot.js";
 
@@ -18,12 +18,18 @@ function fingerprintChanged(now: SnapshotFile | undefined, baseline: SnapshotFil
   return !sameFileState(now, baseline);
 }
 
-function transferAllowed(file: SnapshotFile): boolean {
-  return evaluateFilePolicy(file).transferContent;
+function transferAllowed(
+  file: SnapshotFile,
+  excludedExtensions: ReadonlySet<string>
+): boolean {
+  return evaluateFilePolicy(file, excludedExtensions).transferContent;
 }
 
-function metadataAction(file: SnapshotFile): MirrorAction {
-  const policy = evaluateFilePolicy(file);
+function metadataAction(
+  file: SnapshotFile,
+  excludedExtensions: ReadonlySet<string>
+): MirrorAction {
+  const policy = evaluateFilePolicy(file, excludedExtensions);
   return {
     type: "metadata-only",
     path: file.path,
@@ -49,7 +55,8 @@ function finalize(actions: MirrorAction[]): MirrorPlan {
 /** Builds a local-authoritative plan for first connection or a user-selected replacement folder. */
 export function buildInitialLocalPriorityPlan(
   local: SideSnapshot,
-  remote: SideSnapshot
+  remote: SideSnapshot,
+  excludedExtensions: ReadonlySet<string> = DEFAULT_EXCLUDED_EXTENSIONS
 ): MirrorPlan {
   assertComplete(local, remote);
   const actions: MirrorAction[] = [];
@@ -58,13 +65,15 @@ export function buildInitialLocalPriorityPlan(
     const localFile = local.files.get(filePath);
     if (remoteFile.unsupported || localFile?.unsupported) continue;
     if (!localFile) actions.push({ type: "delete-remote", path: filePath });
-    else if (!transferAllowed(remoteFile)) actions.push(metadataAction(localFile));
+    else if (!transferAllowed(remoteFile, excludedExtensions)) {
+      actions.push(metadataAction(remoteFile, excludedExtensions));
+    }
   }
 
   for (const [filePath, localFile] of local.files) {
     if (localFile.unsupported || remote.files.get(filePath)?.unsupported) continue;
-    if (!transferAllowed(localFile)) {
-      if (!remote.files.has(filePath)) actions.push(metadataAction(localFile));
+    if (!transferAllowed(localFile, excludedExtensions)) {
+      if (!remote.files.has(filePath)) actions.push(metadataAction(localFile, excludedExtensions));
       continue;
     }
     actions.push({ type: "upload", path: filePath, replacesRemote: remote.files.has(filePath) });
@@ -76,7 +85,8 @@ export function buildInitialLocalPriorityPlan(
 export function buildIncrementalMirrorPlan(
   local: SideSnapshot,
   remote: SideSnapshot,
-  baseline: MirrorBaseline
+  baseline: MirrorBaseline,
+  excludedExtensions: ReadonlySet<string> = DEFAULT_EXCLUDED_EXTENSIONS
 ): MirrorPlan {
   assertComplete(local, remote);
   const actions: MirrorAction[] = [];
@@ -94,35 +104,36 @@ export function buildIncrementalMirrorPlan(
       if (!localChanged && !remoteChanged) continue;
       if (localNow.gitObjectSha && remoteNow.gitObjectSha
         && localNow.gitObjectSha === remoteNow.gitObjectSha) continue;
-      if (!transferAllowed(localNow) || !transferAllowed(remoteNow)) {
-        actions.push(metadataAction(localNow));
+      if (!transferAllowed(localNow, excludedExtensions) || !transferAllowed(remoteNow, excludedExtensions)) {
+        const unavailable = !transferAllowed(localNow, excludedExtensions) ? localNow : remoteNow;
+        actions.push(metadataAction(unavailable, excludedExtensions));
         continue;
       }
       if (localChanged && remoteChanged) {
         actions.push({ type: "upload", path: filePath, replacesRemote: true });
       } else if (localChanged) {
-        actions.push(transferAllowed(localNow)
+        actions.push(transferAllowed(localNow, excludedExtensions)
           ? { type: "upload", path: filePath, replacesRemote: true }
-          : metadataAction(localNow));
+          : metadataAction(localNow, excludedExtensions));
       } else {
-        actions.push(transferAllowed(remoteNow)
+        actions.push(transferAllowed(remoteNow, excludedExtensions)
           ? { type: "download", path: filePath, replacesLocal: true }
-          : metadataAction(remoteNow));
+          : metadataAction(remoteNow, excludedExtensions));
       }
       continue;
     }
 
     if (localNow && !remoteNow) {
       if (!base.remote) {
-        if (!base.local && transferAllowed(localNow)) {
+        if (transferAllowed(localNow, excludedExtensions)) {
           actions.push({ type: "upload", path: filePath, replacesRemote: false });
-        } else if (!base.local) {
-          actions.push(metadataAction(localNow));
+        } else {
+          actions.push(metadataAction(localNow, excludedExtensions));
         }
       } else if (localChanged) {
-        actions.push(transferAllowed(localNow)
+        actions.push(transferAllowed(localNow, excludedExtensions)
           ? { type: "upload", path: filePath, replacesRemote: false }
-          : metadataAction(localNow));
+          : metadataAction(localNow, excludedExtensions));
       } else {
         actions.push({ type: "delete-local", path: filePath });
       }
@@ -131,10 +142,10 @@ export function buildIncrementalMirrorPlan(
 
     if (!localNow && remoteNow) {
       if (!base.local) {
-        if ((!base.remote || remoteChanged) && transferAllowed(remoteNow)) {
+        if (transferAllowed(remoteNow, excludedExtensions)) {
           actions.push({ type: "download", path: filePath, replacesLocal: false });
-        } else if (!base.remote || remoteChanged) {
-          actions.push(metadataAction(remoteNow));
+        } else {
+          actions.push(metadataAction(remoteNow, excludedExtensions));
         }
       } else {
         actions.push({ type: "delete-remote", path: filePath });
