@@ -69,7 +69,10 @@ export class SyncRuntimeCoordinator {
     for (const connection of enabled.values()) {
       if (this.watchers.has(connection.id)) continue;
       try {
-        const watcher = watch(connection.localPath, { recursive: true }, () => this.schedule(connection.id));
+        const watcher = watch(connection.localPath, { recursive: true }, () => {
+          this.planning.invalidateLocalSnapshot(connection.id);
+          this.schedule(connection.id);
+        });
         watcher.on("error", () => {
           void this.updateStatus(connection.id, "folder-unavailable");
           watcher.close();
