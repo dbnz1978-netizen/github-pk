@@ -43,6 +43,7 @@ export class ConnectionService {
       throw new Error("GitHub не подтвердил право записи в репозиторий. Проверьте разрешение Contents: Read and write.");
     }
     if (!remote.default_branch) throw new Error("У репозитория не обнаружена основная ветка.");
+    await client.getBranchRef(owner, repository, remote.default_branch);
 
     const linkInfo = await lstat(localPath).catch(() => null);
     if (!linkInfo || linkInfo.isSymbolicLink()) {
