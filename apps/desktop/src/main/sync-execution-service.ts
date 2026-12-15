@@ -65,6 +65,32 @@ export class SyncExecutionService {
     if (!local.snapshot.complete) {
       throw new Error("Локальный снимок неполный. Выполнение остановлено без удаления файлов.");
     }
+    for (const item of queue) {
+      const localFingerprintRequired = item.type === "upload" || item.type === "delete-local";
+      const remoteFingerprintRequired = item.type === "download" || item.type === "delete-remote";
+      if (localFingerprintRequired && !item.localFingerprint) {
+        throw new Error(`Операция ${item.path} не содержит локальный отпечаток. Сформируйте план заново.`);
+      }
+      if (remoteFingerprintRequired && !item.remoteFingerprint) {
+        throw new Error(`Операция ${item.path} не содержит удалённый отпечаток. Сформируйте план заново.`);
+      }
+      if (item.localFingerprint) {
+        const current = local.snapshot.files.get(item.path);
+        const expected = item.localFingerprint;
+        if (!current || current.size !== expected.size
+          || current.modifiedAt !== expected.modifiedAt
+          || (expected.contentHash !== undefined && current.contentHash !== expected.contentHash)) {
+          throw new Error(`Локальный файл изменился после подтверждения плана: ${item.path}`);
+        }
+      }
+      if (item.remoteFingerprint) {
+        const current = remote.entries.find(entry => entry.path === item.path);
+        if (!current || current.sha !== item.remoteFingerprint.gitObjectSha
+          || (current.size ?? 0) !== item.remoteFingerprint.size) {
+          throw new Error(`Файл GitHub изменился после подтверждения плана: ${item.path}`);
+        }
+      }
+    }
 
     let completed = 0;
     let commitCount = 0;
