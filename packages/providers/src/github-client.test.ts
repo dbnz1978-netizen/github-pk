@@ -36,7 +36,7 @@ describe("GitHub client", () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ login: "tester", id: 7 }, 200, { etag: '"user-v1"' }))
       .mockResolvedValueOnce(new Response(null, { status: 304 }));
-    const client = new GitHubClient("test-token", fetchMock);
+    const client = new GitHubClient("isolated-test-token-1", fetchMock);
     await client.validateToken();
     await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
     const headers = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
@@ -72,7 +72,7 @@ describe("GitHub client", () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ login: "tester", id: 7 }))
       .mockResolvedValueOnce(response(created));
-    const client = new GitHubClient("test-token", fetchMock);
+    const client = new GitHubClient("isolated-test-token-2", fetchMock);
     await expect(client.createRepository("tester", "new-repo", "my description", true)).resolves.toEqual(created);
     expect(fetchMock.mock.calls[1]?.[0]).toBe("https://api.github.com/user/repos");
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
@@ -87,7 +87,7 @@ describe("GitHub client", () => {
       .mockResolvedValueOnce(response({ login: "tester", id: 7 }))
       .mockResolvedValueOnce(response({ login: "acme", type: "Organization" }))
       .mockResolvedValueOnce(response(created));
-    const client = new GitHubClient("test-token", fetchMock);
+    const client = new GitHubClient("isolated-test-token-3", fetchMock);
     await expect(client.createRepository("acme", "shared", "", false)).resolves.toEqual(created);
     expect(fetchMock.mock.calls[2]?.[0]).toBe("https://api.github.com/orgs/acme/repos");
   });
@@ -111,7 +111,7 @@ describe("GitHub client", () => {
       yield new Uint8Array([98, 99]);
       yield new Uint8Array([100, 101, 102, 103]);
     }
-    const client = new GitHubClient("test-token", fetchMock, 0);
+    const client = new GitHubClient("isolated-test-token-4", fetchMock, 0);
     await expect(client.createBlobFromStream("owner", "repo", source())).resolves.toEqual({ sha: "streamed-blob-sha" });
     expect(JSON.parse(requestBody)).toEqual({ content: Buffer.from("abcdefg").toString("base64"), encoding: "base64" });
   });
@@ -133,7 +133,7 @@ describe("GitHub client", () => {
       .mockResolvedValueOnce(response({ sha: "tree-new" }))
       .mockResolvedValueOnce(response({ sha: "commit-new" }))
       .mockResolvedValueOnce(response({ ref: "refs/heads/main" }));
-    const client = new GitHubClient("test-token", fetchMock, 0);
+    const client = new GitHubClient("isolated-test-token-5", fetchMock, 0);
     await expect(client.publishBatch("owner", "repo", "main", "head-sha", "tree-old", [
       { path: "docs/readme.md", sha: "blob-new" },
       { path: "obsolete.txt", sha: null }
@@ -150,7 +150,7 @@ describe("GitHub client", () => {
 
   it("refuses to publish if the branch changed since the snapshot", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(response({ object: { sha: "new-head" } }));
-    const client = new GitHubClient("test-token", fetchMock, 0);
+    const client = new GitHubClient("isolated-test-token-6", fetchMock, 0);
     await expect(client.publishBatch("owner", "repo", "main", "old-head", "tree-old", [
       { path: "file.txt", sha: "blob" }
     ], "sync")).rejects.toThrow("изменилась");
@@ -162,7 +162,7 @@ describe("GitHub client", () => {
       .mockResolvedValueOnce(response({ message: "secondary rate limit" }, 429, { "retry-after": "2" }))
       .mockResolvedValueOnce(response({ sha: "created-blob" }));
     const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
-    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    const client = new GitHubClient("isolated-test-token-7", fetchMock, 0, sleepMock);
     await expect(client.createBlob("owner", "repo", "YQ==")).resolves.toEqual({ sha: "created-blob" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sleepMock).toHaveBeenCalledWith(2000);
@@ -173,7 +173,7 @@ describe("GitHub client", () => {
       .mockResolvedValueOnce(response({ message: "You have exceeded a secondary rate limit." }, 403))
       .mockResolvedValueOnce(response({ login: "tester", id: 7 }));
     const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
-    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    const client = new GitHubClient("isolated-test-token-8", fetchMock, 0, sleepMock);
     await expect(client.validateToken()).resolves.toEqual({ login: "tester", id: 7 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(sleepMock).toHaveBeenCalledWith(60_000);
@@ -185,7 +185,7 @@ describe("GitHub client", () => {
       { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" }
     ));
     const sleepMock = vi.fn<(milliseconds: number) => Promise<void>>().mockResolvedValue(undefined);
-    const client = new GitHubClient("test-token", fetchMock, 0, sleepMock);
+    const client = new GitHubClient("isolated-test-token-9", fetchMock, 0, sleepMock);
     await expect(client.validateToken()).rejects.toMatchObject({
       status: 403,
       rateLimit: { remaining: 0, resetAt: 1900000000 }
@@ -196,7 +196,7 @@ describe("GitHub client", () => {
 
   it("rejects unsafe Git tree paths before making a network request", async () => {
     const fetchMock = vi.fn<typeof fetch>();
-    const client = new GitHubClient("test-token", fetchMock, 0);
+    const client = new GitHubClient("isolated-test-token-10", fetchMock, 0);
     await expect(client.createTree("owner", "repo", "base", [{ path: "../escape", sha: null }]))
       .rejects.toThrow("небезопасный");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -211,7 +211,7 @@ describe("GitHub client", () => {
         sha: "tree-sha", truncated: false,
         tree: [{ path: "readme.md", mode: "100644", type: "blob", sha: "blob-sha", size: 12 }]
       }));
-    const client = new GitHubClient("test-token", fetchMock);
+    const client = new GitHubClient("isolated-test-token-11", fetchMock);
     await expect(client.getDefaultBranchTree("owner", "repo", "main"))
       .resolves.toMatchObject({ sha: "tree-sha", entries: [{ path: "readme.md" }] });
   });
@@ -229,7 +229,7 @@ describe("GitHub client", () => {
         sha: "src-tree", truncated: false,
         tree: [{ path: "index.ts", mode: "100644", type: "blob", sha: "blob-sha", size: 12 }]
       }));
-    const client = new GitHubClient("test-token", fetchMock);
+    const client = new GitHubClient("isolated-test-token-12", fetchMock);
     await expect(client.getDefaultBranchTree("owner", "repo", "main"))
       .resolves.toMatchObject({ entries: [{ path: "src/index.ts" }] });
   });
