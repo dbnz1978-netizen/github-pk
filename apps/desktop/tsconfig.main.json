@@ -3,8 +3,8 @@
   "compilerOptions": {
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "rootDir": "src/main",
-    "outDir": "dist/main",
+    "rootDir": "src",
+    "outDir": "dist",
     "types": ["node"],
     "sourceMap": true
   },
