@@ -23,7 +23,7 @@ const statusLabels: Record<ConnectionRecord["runtimeStatus"], string> = {
   error: "Ошибка", disabled: "Выключено", "folder-unavailable": "Локальная папка недоступна"
 };
 
-function runAction(button: HTMLButtonElement, action: () => Promise<unknown>): void {
+function runAction(button: HTMLButtonElement | HTMLInputElement, action: () => Promise<unknown>): void {
   button.disabled = true;
   void action().catch(error => window.alert(error instanceof Error ? error.message : "Не удалось выполнить действие."))
     .finally(() => { button.disabled = false; });
