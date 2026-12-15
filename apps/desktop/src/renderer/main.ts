@@ -77,12 +77,37 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
   const collapse = makeButton(connection.collapsed ? "Развернуть" : "Свернуть", "secondary-button", () => {
     runAction(collapse, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { collapsed: !connection.collapsed }); await renderConnections(); });
   });
-  const sync = makeButton("Синхронизировать", "primary-button", () => {
+  const enabledLabel = document.createElement("label");
+  enabledLabel.className = "inline-toggle";
+  const enabledToggle = document.createElement("input");
+  enabledToggle.type = "checkbox";
+  enabledToggle.checked = connection.enabled;
+  enabledToggle.setAttribute("aria-label", "Автоматическая синхронизация");
+  enabledToggle.addEventListener("change", async () => {
+    const desired = enabledToggle.checked;
+    enabledToggle.disabled = true;
+    try {
+      await window.githubPk.setConnectionEnabled(connection.id, desired);
+    } catch (error) {
+      enabledToggle.checked = !desired;
+      window.alert(error instanceof Error ? error.message : "Не удалось изменить состояние синхронизации.");
+    } finally {
+      enabledToggle.disabled = false;
+      await renderConnections();
+    }
+  });
+  enabledLabel.append(enabledToggle, document.createTextNode("Автосинхронизация"));
+
+  const sync = makeButton("Начальная синхронизация", "primary-button", () => {
     runAction(sync, async () => {
       const plan = await window.githubPk.previewSync(connection.id);
+      if (!plan.firstSync) {
+        window.alert("Начальная синхронизация уже выполнена. Включите переключатель «Автосинхронизация», чтобы приложение отслеживало изменения автоматически.");
+        return;
+      }
       const preview = [
         `Подключение: ${plan.connectionName}`,
-        plan.firstSync ? "Первое подключение: локальная папка имеет приоритет." : "Режим: двусторонняя зеркальная синхронизация.",
+        "Первое подключение: локальная папка имеет приоритет.",
         "",
         `Добавить в GitHub: ${plan.upload - plan.replaceRemote}`,
         `Заменить в GitHub: ${plan.replaceRemote}`,
@@ -110,7 +135,8 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
       await renderConnections();
     });
   });
-  header.append(titleArea, status, sync, collapse);
+  sync.disabled = connection.enabled;
+  header.append(titleArea, status, enabledLabel, sync, collapse);
   card.append(header);
 
   if (!connection.collapsed) {
