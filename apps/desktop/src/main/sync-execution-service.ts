@@ -1,10 +1,9 @@
 import {
   buildOperationBatches,
   buildMirrorBaseline,
+  createRemoteSnapshot,
   evaluateFilePolicy,
-  markOperationCompleted,
   markOperationFailed,
-  markOperationStarted,
   type SideSnapshot,
   type SyncQueueItem
 } from "@github-pk/core";
@@ -118,7 +117,16 @@ export class SyncExecutionService {
             `GitHub PK: synchronize ${remoteItems.length} file operation(s)`
           );
           remote = { ...remote, sha: published.treeSha, commitSha: published.commitSha };
+          uploaded += remoteItems.filter(item => item.type === "upload").length;
+          deletedRemote += remoteItems.filter(item => item.type === "delete-remote").length;
           commitCount++;
+        }
+
+        const completedRemoteIds = new Set(remoteItems.map(item => item.id));
+        if (completedRemoteIds.size > 0) {
+          queue = queue.filter(item => !completedRemoteIds.has(item.id));
+          await this.queues.save(connectionId, queue);
+          completed += completedRemoteIds.size;
         }
 
         for (const item of localItems) {
@@ -148,16 +156,16 @@ export class SyncExecutionService {
             );
             downloaded++;
           }
+          queue = queue.filter(queued => queued.id !== item.id);
+          await this.queues.save(connectionId, queue);
+          completed++;
         }
-
-        const completedIds = new Set(batch.map(item => item.id));
-        queue = queue.filter(item => !completedIds.has(item.id));
-        await this.queues.save(connectionId, queue);
-        completed += batch.length;
       } catch (error) {
         const message = safeError(error);
         for (const item of batch) {
-          queue = markOperationFailed(queue, item.id, message);
+          if (queue.some(queued => queued.id === item.id)) {
+            queue = markOperationFailed(queue, item.id, message);
+          }
         }
         await this.queues.save(connectionId, queue);
         throw error;
@@ -174,7 +182,7 @@ export class SyncExecutionService {
       const finalRemote = await client.getDefaultBranchTree(
         connection.owner, connection.repository, connection.branch
       );
-      const remoteSnapshot = createRemoteSnapshotFromTree(finalRemote);
+      const remoteSnapshot = createRemoteSnapshot(finalRemote.entries).snapshot;
       if (finalLocal.snapshot.complete && remoteSnapshot.complete) {
         await this.states.save(connectionId, {
           local: finalLocal.snapshot,
@@ -189,23 +197,6 @@ export class SyncExecutionService {
       uploaded, downloaded, deletedLocal, deletedRemote
     };
   }
-}
-
-function createRemoteSnapshotFromTree(tree: GitHubTreeSnapshot): SideSnapshot {
-  const files = new Map<string, SideSnapshot["files"] extends ReadonlyMap<string, infer T> ? T : never>();
-  for (const entry of tree.entries) {
-    if (entry.type === "tree") continue;
-    if (entry.type === "blob" && !Number.isSafeInteger(entry.size)) {
-      return { side: "remote", complete: false, capturedAt: Date.now(), files };
-    }
-    files.set(entry.path, {
-      path: entry.path, size: entry.size ?? 0,
-      extension: entry.path.includes(".") ? entry.path.slice(entry.path.lastIndexOf(".")).toLowerCase() : "",
-      gitObjectSha: entry.sha,
-      ...(entry.type === "commit" || entry.mode === "120000" ? { unsupported: true } : {})
-    });
-  }
-  return { side: "remote", complete: true, capturedAt: Date.now(), files };
 }
 
 async function* readableStreamToAsyncIterable(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
