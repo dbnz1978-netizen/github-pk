@@ -28,6 +28,7 @@ export class SyncRuntimeCoordinator {
   private pollBusy = false;
   private started = false;
   private statusListener: ((connectionId: string, status: ConnectionRecord["runtimeStatus"]) => void) | undefined;
+  private errorListener: ((connectionId: string, error: unknown) => void) | undefined;
 
   constructor(
     private readonly connections: ConnectionStore,
@@ -52,6 +53,10 @@ export class SyncRuntimeCoordinator {
     listener: ((connectionId: string, status: ConnectionRecord["runtimeStatus"]) => void) | undefined
   ): void {
     this.statusListener = listener;
+  }
+
+  setErrorListener(listener: ((connectionId: string, error: unknown) => void) | undefined): void {
+    this.errorListener = listener;
   }
 
   async stop(): Promise<void> {
@@ -220,6 +225,7 @@ export class SyncRuntimeCoordinator {
       await this.updateStatus(connectionId, "working");
     } catch (error) {
       if (!this.started) return;
+      this.errorListener?.(connectionId, error);
       const status = error instanceof GitHubApiError && error.status === 401
         ? "paused"
         : isUnavailableFolderError(error) ? "folder-unavailable" : "error";

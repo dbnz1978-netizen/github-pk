@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore, WindowStateStore } from "@github-pk/storage";
+import { PortableJsonStore, PortableTokenStore, ConnectionStore, SettingsStore, MirrorStateStore, SyncQueueStore, WindowStateStore, PortableLog } from "@github-pk/storage";
 import type { AppSettings, ConnectionDraft, ConnectionPresentationChanges } from "@github-pk/shared";
 import { ConnectionService } from "./connection-service";
 import { SyncPlanningService } from "./sync-planning-service";
@@ -29,6 +29,7 @@ const settingsStore = new SettingsStore(portableStore);
 const mirrorStateStore = new MirrorStateStore(portableStore);
 const syncQueueStore = new SyncQueueStore(portableStore);
 const windowStateStore = new WindowStateStore(portableStore);
+const logger = new PortableLog(path.join(dataRoot, "logs"));
 const githubApiStateStore = new GitHubApiStateStore(portableStore);
 sharedGitHubApiDispatcher.setPersistence(
   () => githubApiStateStore.load(),
@@ -64,6 +65,7 @@ let quitPromise: Promise<void> | null = null;
 let closePromptOpen = false;
 let windowStateTimer: NodeJS.Timeout | undefined;
 let secondInstanceDialogOpen = false;
+let logPruneTimer: NodeJS.Timeout | undefined;
 
 async function saveWindowStateNow(): Promise<void> {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -170,6 +172,10 @@ function requestQuit(): Promise<void> {
       console.error("Ошибка при завершении работы:", error);
     } finally {
       await saveWindowStateNow();
+      if (logPruneTimer) {
+        clearInterval(logPruneTimer);
+        logPruneTimer = undefined;
+      }
       shutdownComplete = true;
       destroyTray();
       app.quit();
@@ -237,6 +243,13 @@ function parsePartialDraft(value: unknown): Partial<ConnectionDraft> {
 async function preparePortableFolders(): Promise<void> {
   await portableStore.ensureDirectories();
   await fs.mkdir(path.join(dataRoot, "electron"), { recursive: true });
+  await logger.prune();
+}
+
+async function openFolder(target: string): Promise<void> {
+  await fs.mkdir(target, { recursive: true });
+  const result = await shell.openPath(target);
+  if (result) throw new Error(`Не удалось открыть папку: ${result}`);
 }
 
 function registerIpc(): void {
@@ -251,6 +264,8 @@ function registerIpc(): void {
   ipcMain.handle("app:open-project-repository", async () => {
     await shell.openExternal("https://github.com/dbnz1978-netizen/github-pk");
   });
+  ipcMain.handle("app:open-portable-folder", () => openFolder(portableRoot));
+  ipcMain.handle("app:open-logs-folder", () => openFolder(path.join(dataRoot, "logs")));
 
   ipcMain.handle("connections:list", () => connectionService.list());
   ipcMain.handle("connections:sync-preview", async (_event, id: unknown) => {
@@ -264,10 +279,16 @@ function registerIpc(): void {
     const connectionId = requireString(id, "id");
     try {
       const result = await syncExecutionService.execute(connectionId);
+      void logger.write("info", "sync.completed", {
+        connectionId, completed: result.completed, remaining: result.remaining,
+        commitCount: result.commitCount, uploaded: result.uploaded, downloaded: result.downloaded,
+        deletedLocal: result.deletedLocal, deletedRemote: result.deletedRemote
+      });
       syncPlanningService.invalidateLocalSnapshot(connectionId);
       mainWindow?.webContents.send("connections:changed");
       return result;
     } catch (error) {
+      void logger.write("error", "sync.failed", { connectionId, source: "manual", error });
       syncPlanningService.invalidateLocalSnapshot(connectionId);
       throw error;
     }
@@ -285,11 +306,20 @@ function registerIpc(): void {
     mainWindow?.webContents.send("connections:changed");
     return result;
   });
-  ipcMain.handle("connections:validate-token", (_event, token: unknown) =>
-    connectionService.validateToken(requireString(token, "token"))
-  );
+  ipcMain.handle("connections:validate-token", async (_event, token: unknown) => {
+    try {
+      return await connectionService.validateToken(requireString(token, "token"));
+    } catch (error) {
+      void logger.write("error", "token.validation_failed", { error });
+      throw error;
+    }
+  });
   ipcMain.handle("connections:add", async (_event, draft: unknown) => {
     const result = await connectionService.add(parseDraft(draft));
+    void logger.write("info", "connection.added", {
+      connectionId: result.id, name: result.name,
+      repository: `${result.owner}/${result.repository}`, branch: result.branch
+    });
     mainWindow?.webContents.send("connections:changed");
     return result;
   });
@@ -307,6 +337,10 @@ function registerIpc(): void {
       await syncQueueStore.delete(connectionId);
       result = await connectionService.setEnabled(connectionId, false);
     }
+    void logger.write("info", "connection.updated", {
+      connectionId: result.id, name: result.name,
+      repository: `${result.owner}/${result.repository}`, branch: result.branch
+    });
     await syncRuntimeCoordinator.refreshConnections();
     mainWindow?.webContents.send("connections:changed");
     return result;
@@ -331,6 +365,7 @@ function registerIpc(): void {
   ipcMain.handle("connections:remove", async (_event, id: unknown) => {
     const connectionId = requireString(id, "id");
     await connectionService.remove(connectionId);
+    void logger.write("info", "connection.removed", { connectionId });
     syncPlanningService.invalidateLocalSnapshot(connectionId);
     await mirrorStateStore.delete(connectionId);
     await syncQueueStore.delete(connectionId);
@@ -361,6 +396,14 @@ function registerIpc(): void {
     currentSettings = saved;
     applyMinimizeToTray(saved.minimizeToTray, true);
     applyLoginItem(saved.launchAtWindowsStartup);
+    void logger.write("info", "settings.saved", {
+      githubPollIntervalSeconds: saved.githubPollIntervalSeconds,
+      speechNotificationsEnabled: saved.speechNotificationsEnabled,
+      windowsNotificationsEnabled: saved.windowsNotificationsEnabled,
+      doNotDisturb: saved.doNotDisturb,
+      launchAtWindowsStartup: saved.launchAtWindowsStartup,
+      minimizeToTray: saved.minimizeToTray
+    });
     await syncRuntimeCoordinator.restartPolling();
     return settingsStore.load();
   });
@@ -574,10 +617,18 @@ app.whenReady().then(async () => {
         mainWindow.webContents.send("connections:changed");
       }
     });
+    syncRuntimeCoordinator.setErrorListener((connectionId, error) => {
+      void logger.write("error", "sync.failed", { connectionId, source: "background", error });
+    });
     applyMinimizeToTray(settings.minimizeToTray, false);
     applyLoginItem(settings.launchAtWindowsStartup);
     await syncRuntimeCoordinator.start();
+    await logger.write("info", "app.started", {
+      version: app.getVersion(), platform: process.platform, packaged: app.isPackaged
+    });
+    logPruneTimer = setInterval(() => { void logger.prune(); }, 15 * 60 * 1000);
   } catch (error) {
+    await logger.write("error", "app.startup_failed", { error });
     console.error("GitHub PK startup failed:", error);
     app.quit();
   }
