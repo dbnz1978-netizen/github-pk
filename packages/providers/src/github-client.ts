@@ -162,7 +162,10 @@ export class GitHubClient {
             ? String((body as { message: unknown }).message)
             : `GitHub API request failed with HTTP ${response.status}`;
         const error = new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
-        if (isRateLimitResponse(error)) {
+        const responseMessage = typeof body === "object" && body !== null && "message" in body
+          ? String((body as { message: unknown }).message).toLowerCase() : "";
+        if (error.status === 429 || error.rateLimit.retryAfterSeconds !== undefined
+          || responseMessage.includes("secondary rate limit") || responseMessage.includes("abuse detection")) {
           await sharedGitHubApiDispatcher.recordSecondaryLimit(this.tokenFingerprint, error.rateLimit.retryAfterSeconds);
         }
         const delay = this.getRateLimitRetryDelay(error, retryAttempt);
@@ -266,6 +269,12 @@ export class GitHubClient {
         ? String((body as { message: unknown }).message)
         : `GitHub API request failed with HTTP ${response.status}`;
       const error = new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+      const responseMessage = typeof body === "object" && body !== null && "message" in body
+        ? String((body as { message: unknown }).message).toLowerCase() : "";
+      if (error.status === 429 || error.rateLimit.retryAfterSeconds !== undefined
+        || responseMessage.includes("secondary rate limit") || responseMessage.includes("abuse detection")) {
+        await sharedGitHubApiDispatcher.recordSecondaryLimit(this.tokenFingerprint, error.rateLimit.retryAfterSeconds);
+      }
       const delay = this.getRateLimitRetryDelay(error, retryAttempt);
       if (isRateLimitResponse(error) && delay !== undefined && delay <= 60_000 && retryAttempt < 2) {
         retryAttempt++;
