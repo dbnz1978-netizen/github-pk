@@ -8,9 +8,23 @@ export interface AppInfo {
   health: AppHealth;
 }
 
+export interface ConnectionDraft {
+  name: string;
+  description?: string;
+  owner: string;
+  repository: string;
+  localPath: string;
+  token: string;
+}
+
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
+  listConnections(): Promise<ConnectionRecord[]>;
+  validateToken(token: string): Promise<{ login: string; id: number }>;
+  addConnection(draft: ConnectionDraft): Promise<ConnectionRecord>;
+  updateConnection(id: string, changes: Partial<ConnectionDraft>): Promise<ConnectionRecord>;
+  removeConnection(id: string): Promise<void>;
 }
 
 export type ConnectionRuntimeStatus =
