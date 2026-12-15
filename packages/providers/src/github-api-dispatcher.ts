@@ -145,7 +145,7 @@ export class GitHubApiDispatcher {
         lastWriteAt: method === "GET" ? queue.lastWriteAt : (queue.lastWriteAt = Date.now()),
         updatedAt: Date.now()
       };
-      await this.persist();
+      if (remaining !== undefined || isLimit || method !== "GET") await this.persist();
       return response;
     } finally {
       release();
@@ -167,7 +167,12 @@ export class GitHubApiDispatcher {
   }
 
   private async persist(): Promise<void> {
-    if (this.save) await this.save(structuredClone(this.state));
+    if (this.save) {
+      const durable = Object.fromEntries(Object.entries(this.state).filter(([key, value]) =>
+        /^\\d+$/.test(key) && value.accountId > 0
+      ));
+      await this.save(structuredClone(durable));
+    }
   }
 }
 
