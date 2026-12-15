@@ -15,7 +15,7 @@
     "package:win": "npm run build && electron-builder --win dir"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.12",
     "concurrently": "^9.1.2",
     "electron": "37.10.3",
     "electron-builder": "^26.0.12",
