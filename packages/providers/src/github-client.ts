@@ -68,19 +68,41 @@ function readRateLimit(headers: Headers): GitHubRateLimit {
     const value = Number(raw);
     return Number.isFinite(value) ? value : undefined;
   };
+  const retryAfterRaw = headers.get("retry-after");
+  const retryAfterNumber = retryAfterRaw === null ? undefined : Number(retryAfterRaw);
+  const retryAfterSeconds = retryAfterRaw === null ? undefined
+    : Number.isFinite(retryAfterNumber)
+      ? Math.max(0, retryAfterNumber!)
+      : Number.isFinite(Date.parse(retryAfterRaw))
+        ? Math.max(0, Math.ceil((Date.parse(retryAfterRaw) - Date.now()) / 1000))
+        : undefined;
   return {
     limit: number("x-ratelimit-limit"),
     remaining: number("x-ratelimit-remaining"),
     used: number("x-ratelimit-used"),
     resetAt: number("x-ratelimit-reset"),
     resource: headers.get("x-ratelimit-resource") ?? undefined,
-    retryAfterSeconds: number("retry-after")
+    retryAfterSeconds
   };
+}
+
+function isRateLimitResponse(error: GitHubApiError): boolean {
+  if (error.status === 429) return true;
+  if (error.status !== 403) return false;
+  const body = error.responseBody;
+  const message = typeof body === "object" && body !== null && "message" in body
+    ? String((body as { message: unknown }).message).toLowerCase()
+    : "";
+  return error.rateLimit.remaining === 0
+    || error.rateLimit.retryAfterSeconds !== undefined
+    || message.includes("secondary rate limit")
+    || message.includes("abuse detection");
 }
 
 export class GitHubClient {
   private readonly cache = new Map<string, CachedResponse>();
   private lastWriteAt = 0;
+  private writeQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly token: string,
@@ -93,49 +115,87 @@ export class GitHubClient {
   }
 
   private async request<T>(url: string, init: RequestInit = {}): Promise<T> {
-    const headers = new Headers(init.headers);
-    headers.set("Accept", "application/vnd.github+json");
-    headers.set("Authorization", `Bearer ${this.token}`);
-    headers.set("X-GitHub-Api-Version", "2022-11-28");
+    const method = (init.method ?? "GET").toUpperCase();
+    let retryAttempt = 0;
+    while (true) {
+      const headers = new Headers(init.headers);
+      headers.set("Accept", "application/vnd.github+json");
+      headers.set("Authorization", `Bearer ${this.token}`);
+      headers.set("X-GitHub-Api-Version", "2022-11-28");
 
-    const cached = this.cache.get(url);
-    if ((init.method ?? "GET").toUpperCase() === "GET" && cached) {
-      if (cached.etag) headers.set("If-None-Match", cached.etag);
-      else if (cached.lastModified) headers.set("If-Modified-Since", cached.lastModified);
+      const cached = this.cache.get(url);
+      if (method === "GET" && cached) {
+        if (cached.etag) headers.set("If-None-Match", cached.etag);
+        else if (cached.lastModified) headers.set("If-Modified-Since", cached.lastModified);
+      }
+
+      if (method !== "GET") await this.waitForWriteSlot();
+      const response = await this.fetchImpl(url, { ...init, headers });
+      if (response.status === 304) {
+        if (!cached) throw new Error("GitHub returned 304 without a cached response.");
+        return cached.body as T;
+      }
+
+      const text = await response.text();
+      let body: unknown;
+      try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
+
+      if (!response.ok) {
+        const message =
+          typeof body === "object" && body !== null && "message" in body
+            ? String((body as { message: unknown }).message)
+            : `GitHub API request failed with HTTP ${response.status}`;
+        const error = new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+        const delay = this.getRateLimitRetryDelay(error, retryAttempt);
+        if (isRateLimitResponse(error) && delay !== undefined && delay <= 60_000 && retryAttempt < 2) {
+          retryAttempt++;
+          await this.sleepImpl(delay);
+          continue;
+        }
+        throw error;
+      }
+
+      if (method === "GET") {
+        this.cache.set(url, {
+          etag: response.headers.get("etag") ?? undefined,
+          lastModified: response.headers.get("last-modified") ?? undefined,
+          body
+        });
+      }
+      return body as T;
     }
+  }
 
-    if ((init.method ?? "GET").toUpperCase() !== "GET") {
+  private async waitForWriteSlot(): Promise<void> {
+    let release!: () => void;
+    const previous = this.writeQueue;
+    this.writeQueue = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try {
       const wait = Math.max(0, this.writeIntervalMs - (Date.now() - this.lastWriteAt));
       if (wait > 0) await this.sleepImpl(wait);
       this.lastWriteAt = Date.now();
+    } finally {
+      release();
     }
+  }
 
-    const response = await this.fetchImpl(url, { ...init, headers });
-    if (response.status === 304) {
-      if (!cached) throw new Error("GitHub returned 304 without a cached response.");
-      return cached.body as T;
+  private getRateLimitRetryDelay(error: GitHubApiError, retryAttempt: number): number | undefined {
+    if (!isRateLimitResponse(error)) return undefined;
+    if (error.rateLimit.retryAfterSeconds !== undefined) {
+      return error.rateLimit.retryAfterSeconds * 1000;
     }
-
-    const text = await response.text();
-    let body: unknown;
-    try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
-
-    if (!response.ok) {
-      const message =
-        typeof body === "object" && body !== null && "message" in body
-          ? String((body as { message: unknown }).message)
-          : `GitHub API request failed with HTTP ${response.status}`;
-      throw new GitHubApiError(message, response.status, readRateLimit(response.headers), body);
+    if (error.rateLimit.remaining === 0 && error.rateLimit.resetAt !== undefined) {
+      return Math.max(0, error.rateLimit.resetAt * 1000 - Date.now());
     }
-
-    if ((init.method ?? "GET").toUpperCase() === "GET") {
-      this.cache.set(url, {
-        etag: response.headers.get("etag") ?? undefined,
-        lastModified: response.headers.get("last-modified") ?? undefined,
-        body
-      });
+    const body = error.responseBody;
+    const message = typeof body === "object" && body !== null && "message" in body
+      ? String((body as { message: unknown }).message).toLowerCase()
+      : "";
+    if (message.includes("secondary rate limit") || message.includes("abuse detection") || error.status === 429) {
+      return 60_000 * (2 ** retryAttempt);
     }
-    return body as T;
+    return undefined;
   }
 
   async validateToken(): Promise<{ login: string; id: number }> {
