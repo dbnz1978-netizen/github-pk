@@ -26,7 +26,7 @@ describe("settings store", () => {
 
   it("rejects unsupported intervals and malformed extension names", () => {
     expect(() => validateSettings({
-      ...DEFAULT_APP_SETTINGS, githubPollIntervalSeconds: 7 as 5
+      ...DEFAULT_APP_SETTINGS, githubPollIntervalSeconds: 7 as never
     })).toThrow("5, 10, 15 или 30");
     expect(() => validateSettings({
       ...DEFAULT_APP_SETTINGS, excludedExtensions: ["../secret"]
