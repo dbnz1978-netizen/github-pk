@@ -84,8 +84,14 @@ export function planPolling(
   const due = ordered.filter(item => item.dueAt <= options.now);
   const selected = due.slice(0, Math.max(1, Math.min(5, options.maxConcurrent)));
   if (selected.length > 0) {
+    const selectedIds = new Set(selected.map(item => item.connection.id));
+    const nextUnselected = ordered.filter(item => !selectedIds.has(item.connection.id));
+    const nextWakeAt = nextUnselected.length
+      ? Math.min(...nextUnselected.map(item => item.dueAt))
+      : undefined;
     return {
       selectedConnectionIds: selected.map(item => item.connection.id),
+      ...(nextWakeAt === undefined ? {} : { nextWakeAt }),
       ...(due.length > selected.length ? { deferredReason: "parallel-capacity" as const } : {})
     };
   }
