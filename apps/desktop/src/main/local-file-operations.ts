@@ -5,7 +5,8 @@ import { validateWindowsRelativePath } from "@github-pk/core";
 
 export interface LocalFileGuard {
   size: number;
-  sha256: string;
+  sha256?: string;
+  modifiedAt?: number;
 }
 
 export function resolveSafeLocalPath(rootPath: string, relativePath: string): string {
@@ -30,7 +31,10 @@ export async function* readStableLocalFile(
   await assertSafeParents(rootPath, relativePath, false);
   const before = await lstat(target);
   if (before.isSymbolicLink() || !before.isFile()) throw new Error("Передаваемый путь не является обычным файлом.");
-  if (before.size !== expected.size) throw new Error("Локальный файл изменился после построения снимка.");
+  if (!expected.sha256) throw new Error("Для передачи файла требуется сохранённая SHA-256.");
+  if (before.size !== expected.size || (expected.modifiedAt !== undefined && before.mtimeMs !== expected.modifiedAt)) {
+    throw new Error("Локальный файл изменился после построения снимка.");
+  }
 
   const handle = await open(target, "r");
   try {
@@ -87,8 +91,10 @@ export async function writeLocalFileAtomically(
   if (expectedExisting && !existingBefore) {
     throw new Error("Локальный файл исчез после построения плана; перезапись отменена.");
   }
-  if (expectedExisting) {
+  if (expectedExisting?.sha256) {
     for await (const _chunk of readStableLocalFile(rootPath, relativePath, expectedExisting)) { /* verify unchanged */ }
+  } else if (expectedExisting?.modifiedAt !== undefined && existingBefore?.mtimeMs !== expectedExisting.modifiedAt) {
+    throw new Error("Локальный файл изменился после построения плана.");
   }
 
   const temporary = `${target}.tmp-${randomUUID()}`;
@@ -128,7 +134,7 @@ export async function writeLocalFileAtomically(
     if (current?.isSymbolicLink() || (current && !current.isFile())) {
       throw new Error("Целевой путь стал ссылкой или специальным объектом.");
     }
-    if (expectedExisting) {
+    if (expectedExisting?.sha256) {
       for await (const _chunk of readStableLocalFile(rootPath, relativePath, expectedExisting)) { /* verify immediately before replacement */ }
     }
     await rename(temporary, target);
@@ -148,7 +154,12 @@ export async function deleteLocalFileSafely(
   await assertSafeParents(rootPath, relativePath, false);
   const before = await lstat(target);
   if (before.isSymbolicLink() || !before.isFile()) throw new Error("Удаление ссылок и специальных объектов запрещено.");
-  for await (const _chunk of readStableLocalFile(rootPath, relativePath, expected)) { /* verify unchanged */ }
+  if (expected.sha256) {
+    for await (const _chunk of readStableLocalFile(rootPath, relativePath, expected)) { /* verify unchanged */ }
+  } else if (before.size !== expected.size
+    || (expected.modifiedAt !== undefined && before.mtimeMs !== expected.modifiedAt)) {
+    throw new Error("Локальный файл изменился после построения плана.");
+  }
   const current = await lstat(target);
   if (current.isSymbolicLink() || identityChanged(before, current)
     || before.size !== current.size || before.mtimeMs !== current.mtimeMs) {
