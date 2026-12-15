@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { PortableJsonStore, PortableTokenStore, ConnectionStore } from "@github-pk/storage";
@@ -23,6 +23,7 @@ const hasLock = app.requestSingleInstanceLock();
 if (!hasLock) app.quit();
 
 let mainWindow: BrowserWindow | null = null;
+let connectionFormWindow: BrowserWindow | null = null;
 
 function requireString(value: unknown, field: string): string {
   if (typeof value !== "string" || value.length > 4096) {
@@ -81,15 +82,65 @@ function registerIpc(): void {
   ipcMain.handle("connections:validate-token", (_event, token: unknown) =>
     connectionService.validateToken(requireString(token, "token"))
   );
-  ipcMain.handle("connections:add", (_event, draft: unknown) =>
-    connectionService.add(parseDraft(draft))
-  );
-  ipcMain.handle("connections:update", (_event, id: unknown, changes: unknown) =>
-    connectionService.update(requireString(id, "id"), parsePartialDraft(changes))
-  );
-  ipcMain.handle("connections:remove", (_event, id: unknown) =>
-    connectionService.remove(requireString(id, "id"))
-  );
+  ipcMain.handle("connections:add", async (_event, draft: unknown) => {
+    const result = await connectionService.add(parseDraft(draft));
+    mainWindow?.webContents.send("connections:changed");
+    return result;
+  });
+  ipcMain.handle("connections:update", async (_event, id: unknown, changes: unknown) => {
+    const result = await connectionService.update(requireString(id, "id"), parsePartialDraft(changes));
+    mainWindow?.webContents.send("connections:changed");
+    return result;
+  });
+  ipcMain.handle("connections:remove", async (_event, id: unknown) => {
+    await connectionService.remove(requireString(id, "id"));
+    mainWindow?.webContents.send("connections:changed");
+  });
+  ipcMain.handle("connections:open-form", (_event, id: unknown) => {
+    openConnectionForm(id === undefined ? undefined : requireString(id, "id"));
+  });
+  ipcMain.handle("connections:choose-folder", async () => {
+    const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+      title: "Выберите существующую локальную папку",
+      properties: ["openDirectory"]
+    });
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
+}
+
+
+function openConnectionForm(connectionId?: string): void {
+  if (connectionFormWindow && !connectionFormWindow.isDestroyed()) {
+    connectionFormWindow.focus();
+    return;
+  }
+  connectionFormWindow = new BrowserWindow({
+    width: 650,
+    height: 760,
+    minWidth: 560,
+    minHeight: 620,
+    show: false,
+    title: connectionId ? "Редактирование подключения — GitHub PK" : "Новое подключение — GitHub PK",
+    parent: mainWindow ?? undefined,
+    modal: false,
+    backgroundColor: "#111318",
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  connectionFormWindow.once("ready-to-show", () => connectionFormWindow?.show());
+  connectionFormWindow.on("closed", () => { connectionFormWindow = null; });
+  if (isDev) {
+    const query = connectionId ? `?edit=${encodeURIComponent(connectionId)}` : "";
+    void connectionFormWindow.loadURL(`http://127.0.0.1:5173/connection-form.html${query}`);
+  } else {
+    void connectionFormWindow.loadFile(path.join(__dirname, "../renderer/connection-form.html"), {
+      query: connectionId ? { edit: connectionId } : {}
+    });
+  }
 }
 
 async function createWindow(): Promise<void> {
