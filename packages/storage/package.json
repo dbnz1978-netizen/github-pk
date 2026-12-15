@@ -7,8 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
-  "main": "dist/portable-store.js",
-  "types": "dist/portable-store.d.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "dependencies": {
     "@github-pk/shared": "0.1.0"
   }
