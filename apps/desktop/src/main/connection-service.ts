@@ -23,7 +23,7 @@ export class ConnectionService {
 
   async validateToken(token: string): Promise<{ login: string; id: number }> {
     if (!token.trim()) throw new Error("Введите Fine-grained Personal Access Token.");
-    return new this.clientFactory(token).validateToken();
+    return this.clientFactory(token).validateToken();
   }
 
   async validateDraft(draft: ConnectionDraft, ignoreConnectionId?: string): Promise<ConnectionValidation> {
@@ -36,7 +36,7 @@ export class ConnectionService {
     if (!localPath) throw new Error("Выберите существующую локальную папку.");
 
     const account = await this.validateToken(draft.token);
-    const client = new this.clientFactory(draft.token);
+    const client = this.clientFactory(draft.token);
     const remote = await client.getRepository(owner, repository);
     if (remote.archived) throw new Error("Репозиторий архивирован. Подключение для записи невозможно.");
     if (remote.permissions?.push !== true) {
