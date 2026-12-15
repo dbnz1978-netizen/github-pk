@@ -120,10 +120,8 @@ function createConnectionCard(connection: ConnectionRecord): HTMLElement {
       runAction(hide, async () => { await window.githubPk.updateConnectionPresentation(connection.id, { hidden: !connection.hidden }); await renderConnections(); });
     });
     const edit = makeButton("Редактировать", "secondary-button", () => { void window.githubPk.openConnectionForm(connection.id); });
-    const openFolder = makeButton("Открыть папку", "secondary-button", () => {});
-    openFolder.addEventListener("click", () => runAction(openFolder, () => window.githubPk.openConnectionFolder(connection.id)));
-    const openGithub = makeButton("Открыть GitHub", "secondary-button", () => {});
-    openGithub.addEventListener("click", () => runAction(openGithub, () => window.githubPk.openConnectionGithub(connection.id)));
+    const openFolder = makeButton("Открыть папку", "secondary-button", () => runAction(openFolder, () => window.githubPk.openConnectionFolder(connection.id)));
+    const openGithub = makeButton("Открыть GitHub", "secondary-button", () => runAction(openGithub, () => window.githubPk.openConnectionGithub(connection.id)));
     const remove = makeButton("Удалить", "secondary-button danger-button", () => {
         if (!window.confirm(`Удалить подключение «${connection.name}»? Локальная папка и репозиторий GitHub останутся без изменений.`)) return;
         runAction(remove, async () => { await window.githubPk.removeConnection(connection.id); await renderConnections(); });
