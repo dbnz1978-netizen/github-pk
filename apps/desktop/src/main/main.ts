@@ -117,13 +117,24 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("connections:list", () => connectionService.list());
-  ipcMain.handle("connections:sync-preview", (_event, id: unknown) =>
-    syncPlanningService.prepare(requireString(id, "id"))
-  );
+  ipcMain.handle("connections:sync-preview", async (_event, id: unknown) => {
+    const connectionId = requireString(id, "id");
+    if (!(await mirrorStateStore.load(connectionId))) {
+      syncPlanningService.invalidateLocalSnapshot(connectionId);
+    }
+    return syncPlanningService.prepare(connectionId);
+  });
   ipcMain.handle("connections:sync-execute", async (_event, id: unknown) => {
-    const result = await syncExecutionService.execute(requireString(id, "id"));
-    mainWindow?.webContents.send("connections:changed");
-    return result;
+    const connectionId = requireString(id, "id");
+    try {
+      const result = await syncExecutionService.execute(connectionId);
+      syncPlanningService.invalidateLocalSnapshot(connectionId);
+      mainWindow?.webContents.send("connections:changed");
+      return result;
+    } catch (error) {
+      syncPlanningService.invalidateLocalSnapshot(connectionId);
+      throw error;
+    }
   });
   ipcMain.handle("connections:set-enabled", async (_event, id: unknown, enabled: unknown) => {
     const connectionId = requireString(id, "id");
