@@ -75,3 +75,41 @@ describe("SyncRuntimeCoordinator removable-drive watcher recovery", () => {
     }
   });
 });
+
+describe("SyncRuntimeCoordinator interrupted queue recovery", () => {
+  it("recovers durable in-progress operations before polling or planning resumes", async () => {
+    const queued = [{
+      id: "delete-local:already-deleted.txt", type: "delete-local" as const,
+      path: "already-deleted.txt", size: 0, state: "in-progress" as const,
+      queuedAt: 10, attempts: 2
+    }];
+    let saved: readonly typeof queued[number][] | undefined;
+    const connections = {
+      load: vi.fn(async () => [{
+        id: "connection-1", name: "Test", description: "", owner: "owner", repository: "repo",
+        branch: "main", localPath: "unused", tokenId: "token-1", enabled: false, hidden: false,
+        notificationsEnabled: true, collapsed: false, order: 0, runtimeStatus: "disabled"
+      }])
+    };
+    const queues = {
+      load: vi.fn(async () => queued),
+      save: vi.fn(async (_id: string, value: readonly typeof queued[number][]) => { saved = value; })
+    };
+    const coordinator = new SyncRuntimeCoordinator(
+      connections as never, {} as never, {} as never, {} as never,
+      {} as never, queues as never, {} as never
+    );
+
+    await coordinator.start();
+    try {
+      expect(queues.load).toHaveBeenCalledWith("connection-1");
+      expect(saved).toEqual([{
+        ...queued[0], state: "pending", attempts: 3,
+        lastError: "Операция была прервана завершением приложения."
+      }]);
+    } finally {
+      await coordinator.stop();
+    }
+  });
+});
+
