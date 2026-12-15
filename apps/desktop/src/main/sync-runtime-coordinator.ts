@@ -1,7 +1,7 @@
 import { watch, type FSWatcher } from "node:fs";
 import type { ConnectionRecord } from "@github-pk/shared";
-import { sharedGitHubApiDispatcher } from "@github-pk/providers";
-import { planPolling, type RateLimitBudget } from "@github-pk/core";
+import { GitHubApiError, sharedGitHubApiDispatcher } from "@github-pk/providers";
+import { planPolling } from "@github-pk/core";
 import {
   ConnectionStore,
   MirrorStateStore,
@@ -176,8 +176,7 @@ export class SyncRuntimeCoordinator {
       }
       await this.updateStatus(connectionId, "working");
     } catch (error) {
-      const status = error instanceof Error && error.name === "GitHubApiError" && "status" in error
-        && error.status === 401 ? "paused" : "error";
+      const status = error instanceof GitHubApiError && error.status === 401 ? "paused" : "error";
       await this.updateStatus(connectionId, status);
     } finally {
       this.lastCheckedAt.set(connectionId, Date.now());
