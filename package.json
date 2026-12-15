@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace @github-pk/desktop",
+    "dev": "npm run build --workspace @github-pk/shared && npm run build --workspace @github-pk/providers && npm run build --workspace @github-pk/storage && npm run dev --workspace @github-pk/desktop",
     "build": "npm run build --workspace @github-pk/shared && npm run build --workspace @github-pk/providers && npm run build --workspace @github-pk/storage && npm run build --workspace @github-pk/desktop",
     "typecheck": "npm run build --workspace @github-pk/shared && npm run typecheck --workspace @github-pk/core && npm run build --workspace @github-pk/providers && npm run typecheck --workspace @github-pk/providers && npm run build --workspace @github-pk/storage && npm run typecheck --workspace @github-pk/storage && npm run typecheck --workspace @github-pk/desktop",
     "test": "npm run build --workspace @github-pk/shared && npm run test --workspace @github-pk/core && npm run test --workspace @github-pk/providers && npm run test --workspace @github-pk/storage",
