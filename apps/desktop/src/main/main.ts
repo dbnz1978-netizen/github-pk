@@ -311,6 +311,7 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(async () => {
+  if (!hasLock) return;
   try {
     await preparePortableFolders();
     registerIpc();

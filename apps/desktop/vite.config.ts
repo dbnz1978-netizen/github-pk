@@ -9,10 +9,10 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       input: {
-        main: "src/renderer/index.html",
-        connectionForm: "src/renderer/connection-form.html",
-        settings: "src/renderer/settings.html",
-        help: "src/renderer/help.html"
+        main: "index.html",
+        connectionForm: "connection-form.html",
+        settings: "settings.html",
+        help: "help.html"
       }
     }
   },
