@@ -139,7 +139,7 @@ export class GitHubClient {
         response = await sharedGitHubApiDispatcher.execute(
           this.tokenFingerprint, method, url,
           () => this.fetchImpl(url, { ...init, headers }),
-          this.writeIntervalMs, this.sleepImpl
+          this.writeIntervalMs, this.sleepImpl, retryAttempt
         );
       } catch (error) {
         if (error instanceof GitHubApiBudgetBlockedError) {
@@ -250,7 +250,7 @@ export class GitHubClient {
       try {
         response = await sharedGitHubApiDispatcher.execute(
           this.tokenFingerprint, "GET", url, () => this.fetchImpl(url, { headers }),
-          this.writeIntervalMs, this.sleepImpl
+          this.writeIntervalMs, this.sleepImpl, retryAttempt
         );
       } catch (error) {
         if (error instanceof GitHubApiBudgetBlockedError) {
