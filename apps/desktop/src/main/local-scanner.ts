@@ -106,15 +106,6 @@ export async function scanLocalFolder(
           continue;
         }
 
-        const folded = relative.toLocaleLowerCase("en-US");
-        const collision = caseFoldedPaths.get(folded);
-        if (collision && collision !== relative) {
-          complete = false;
-          issues.push({ path: relative, message: `Конфликт регистра имён с «${collision}».` });
-          continue;
-        }
-        caseFoldedPaths.set(folded, relative);
-
         const before = await lstat(absolutePath).catch(error => {
           complete = false;
           issues.push({ path: relative, message: safeError(error) });
@@ -133,6 +124,20 @@ export async function scanLocalFolder(
           issues.push({ path: relative, message: "Файл изменился во время сканирования; снимок неполный." });
           continue;
         }
+
+        const folded = relative.toLocaleLowerCase("en-US");
+        const collision = caseFoldedPaths.get(folded);
+        if (collision && collision !== relative) {
+          const previous = files.get(collision);
+          if (previous) files.set(collision, { ...previous, unsupported: true });
+          files.set(relative, {
+            path: relative, size: before.size, extension: getFileExtension(relative),
+            modifiedAt: before.mtimeMs, unsupported: true
+          });
+          issues.push({ path: relative, message: `Конфликт регистра имён с «${collision}». Оба файла пропущены.` });
+          continue;
+        }
+        caseFoldedPaths.set(folded, relative);
 
         const record: SnapshotFile = {
           path: relative,

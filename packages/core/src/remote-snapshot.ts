@@ -1,4 +1,5 @@
 import { getFileExtension } from "./file-policy.js";
+import { validateWindowsRelativePath } from "./windows-path-policy.js";
 import type { SideSnapshot, SnapshotFile } from "./snapshot.js";
 
 export interface RemoteBlobMetadata {
@@ -21,6 +22,7 @@ export function createRemoteSnapshot(
 ): RemoteSnapshotResult {
   const files = new Map<string, SnapshotFile>();
   const issues: Array<{ path: string; message: string }> = [];
+  const caseFoldedPaths = new Map<string, string>();
   let complete = true;
 
   for (const entry of entries) {
@@ -34,7 +36,14 @@ export function createRemoteSnapshot(
       issues.push({ path: entry.path, message: "GitHub вернул повторяющийся путь файла." });
       continue;
     }
-    const unsupported = entry.mode === "120000" || entry.type === "commit";
+    const pathValidation = validateWindowsRelativePath(entry.path);
+    if (!pathValidation.valid) {
+      issues.push({ path: entry.path, message: pathValidation.reason ?? "Путь не поддерживается Windows." });
+      continue;
+    }
+    const folded = entry.path.toLocaleLowerCase("en-US");
+    const collision = caseFoldedPaths.get(folded);
+    const unsupported = entry.mode === "120000" || entry.type === "commit" || Boolean(collision);
     if (!unsupported && (!Number.isSafeInteger(entry.size) || entry.size! < 0)) {
       complete = false;
       issues.push({ path: entry.path, message: "GitHub не вернул размер файла в метаданных." });
@@ -47,7 +56,14 @@ export function createRemoteSnapshot(
       gitObjectSha: entry.sha,
       ...(unsupported ? { unsupported: true } : {})
     });
-    if (unsupported) {
+    if (collision) {
+      const previous = files.get(collision);
+      if (previous) files.set(collision, { ...previous, unsupported: true });
+      issues.push({ path: entry.path, message: `Конфликт регистра имён с «${collision}». Оба файла пропущены.` });
+    } else {
+      caseFoldedPaths.set(folded, entry.path);
+    }
+    if (entry.mode === "120000" || entry.type === "commit") {
       issues.push({ path: entry.path, message: "Символические ссылки и Git submodule не скачиваются и не обходятся." });
     }
   }
