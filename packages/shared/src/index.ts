@@ -60,6 +60,8 @@ export interface SyncExecutionResult {
 export interface DesktopApi {
   getAppInfo(): Promise<AppInfo>;
   openProjectRepository(): Promise<void>;
+  openPortableFolder(): Promise<void>;
+  openLogsFolder(): Promise<void>;
   listConnections(): Promise<ConnectionRecord[]>;
   previewSync(connectionId: string): Promise<SyncPlanPreview>;
   executeSync(connectionId: string): Promise<SyncExecutionResult>;

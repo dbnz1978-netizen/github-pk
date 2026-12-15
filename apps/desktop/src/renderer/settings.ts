@@ -43,6 +43,22 @@ dndButton.addEventListener("click", () => {
 document.querySelector<HTMLButtonElement>("#repository-link")?.addEventListener("click", () => {
   void window.githubPk.openProjectRepository();
 });
+document.querySelector<HTMLButtonElement>("#open-portable-folder")?.addEventListener("click", async () => {
+  clearError();
+  try {
+    await window.githubPk.openPortableFolder();
+  } catch (reason) {
+    showError(reason instanceof Error ? reason.message : "Не удалось открыть папку приложения.");
+  }
+});
+document.querySelector<HTMLButtonElement>("#open-logs-folder")?.addEventListener("click", async () => {
+  clearError();
+  try {
+    await window.githubPk.openLogsFolder();
+  } catch (reason) {
+    showError(reason instanceof Error ? reason.message : "Не удалось открыть папку журналов.");
+  }
+});
 document.querySelector<HTMLButtonElement>("#cancel")?.addEventListener("click", () => window.close());
 
 form.addEventListener("submit", async event => {

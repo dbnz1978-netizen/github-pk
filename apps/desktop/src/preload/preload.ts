@@ -4,6 +4,8 @@ import type { AppSettings, ConnectionDraft, DesktopApi } from "@github-pk/shared
 const api: DesktopApi = {
   getAppInfo: () => ipcRenderer.invoke("app:get-info"),
   openProjectRepository: () => ipcRenderer.invoke("app:open-project-repository"),
+  openPortableFolder: () => ipcRenderer.invoke("app:open-portable-folder"),
+  openLogsFolder: () => ipcRenderer.invoke("app:open-logs-folder"),
   listConnections: () => ipcRenderer.invoke("connections:list"),
   previewSync: connectionId => ipcRenderer.invoke("connections:sync-preview", connectionId),
   executeSync: connectionId => ipcRenderer.invoke("connections:sync-execute", connectionId),
