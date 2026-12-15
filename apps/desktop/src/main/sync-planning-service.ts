@@ -36,7 +36,15 @@ export interface SyncPlanPreview {
   remoteTreeSha: string;
 }
 
+const FULL_LOCAL_SCAN_INTERVAL_MS = 5 * 60 * 1000;
+
 export class SyncPlanningService {
+  private readonly localScanCache = new Map<string, {
+    path: string;
+    excludedKey: string;
+    result: Awaited<ReturnType<typeof scanLocalFolder>>;
+  }>();
+
   constructor(
     private readonly connections: ConnectionStore,
     private readonly tokens: PortableTokenStore,
@@ -47,12 +55,39 @@ export class SyncPlanningService {
       token => new GitHubClient(token)
   ) {}
 
+  invalidateLocalSnapshot(connectionId: string): void {
+    this.localScanCache.delete(connectionId);
+  }
+
+  private async getLocalSnapshot(
+    connectionId: string,
+    localPath: string,
+    excludedExtensions: readonly string[]
+  ): Promise<Awaited<ReturnType<typeof scanLocalFolder>>> {
+    const excludedKey = [...excludedExtensions].map(value => value.toLowerCase()).sort().join("|");
+    const cached = this.localScanCache.get(connectionId);
+    if (cached && cached.path === localPath && cached.excludedKey === excludedKey
+      && Date.now() - cached.result.snapshot.capturedAt < FULL_LOCAL_SCAN_INTERVAL_MS
+      && cached.result.snapshot.complete) {
+      return cached.result;
+    }
+    const result = await scanLocalFolder(localPath, excludedExtensions);
+    if (result.snapshot.complete) {
+      this.localScanCache.set(connectionId, { path: localPath, excludedKey, result });
+    } else {
+      this.localScanCache.delete(connectionId);
+    }
+    return result;
+  }
+
   async prepare(connectionId: string): Promise<SyncPlanPreview> {
     const connection = (await this.connections.load()).find(item => item.id === connectionId);
     if (!connection) throw new Error("Подключение не найдено.");
     const token = await this.tokens.read(connection.tokenId);
     const settings = await this.settings.load();
-    const localResult = await scanLocalFolder(connection.localPath, settings.excludedExtensions);
+    const localResult = await this.getLocalSnapshot(
+      connectionId, connection.localPath, settings.excludedExtensions
+    );
     const client = this.clientFactory(token);
     const tree: GitHubTreeSnapshot = await client.getDefaultBranchTree(
       connection.owner, connection.repository, connection.branch
