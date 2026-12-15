@@ -69,6 +69,17 @@ describe("safe local file operations", () => {
     await expect(readFile(path.join(folder, "file.txt"))).resolves.toEqual(changed);
   });
 
+  it("deletes metadata-only files without reading or hashing their contents", async () => {
+    const folder = await createRoot();
+    const value = Buffer.from("large or excluded file metadata");
+    const filePath = path.join(folder, "archive.bin");
+    await writeFile(filePath, value);
+    const { stat } = await import("node:fs/promises");
+    const info = await stat(filePath);
+    await deleteLocalFileSafely(folder, "archive.bin", { size: info.size, modifiedAt: info.mtimeMs });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("rejects traversal paths before accessing the filesystem", async () => {
     const folder = await createRoot();
     await expect(writeLocalFileAtomically(folder, "../escape.txt", chunks(Buffer.from("x")), 1, gitBlobSha(Buffer.from("x")), null))
