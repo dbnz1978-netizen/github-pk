@@ -1,9 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { DesktopApi } from "@github-pk/shared";
+import type { ConnectionDraft, DesktopApi } from "@github-pk/shared";
 
 const api: DesktopApi = {
   getAppInfo: () => ipcRenderer.invoke("app:get-info"),
-  openProjectRepository: () => ipcRenderer.invoke("app:open-project-repository")
+  openProjectRepository: () => ipcRenderer.invoke("app:open-project-repository"),
+  listConnections: () => ipcRenderer.invoke("connections:list"),
+  validateToken: (token: string) => ipcRenderer.invoke("connections:validate-token", token),
+  addConnection: (draft: ConnectionDraft) => ipcRenderer.invoke("connections:add", draft),
+  updateConnection: (id: string, changes: Partial<ConnectionDraft>) =>
+    ipcRenderer.invoke("connections:update", id, changes),
+  removeConnection: (id: string) => ipcRenderer.invoke("connections:remove", id)
 };
 
 contextBridge.exposeInMainWorld("githubPk", api);
