@@ -142,10 +142,13 @@ export class GitHubApiDispatcher {
           : Number.isFinite(Date.parse(retryRaw))
             ? Math.max(0, Math.ceil((Date.parse(retryRaw) - Date.now()) / 1000))
             : undefined;
-      // GitHub may report a secondary limit as 403 without Retry-After. A positive
-      // primary remaining count distinguishes that case from an exhausted primary quota.
+      // Secondary limits may arrive as 403 without Retry-After. Inspect a clone
+      // of the body so ordinary permission-denied 403 responses are not throttled.
+      const errorBody = response.status === 403 ? await response.clone().text() : "";
       const isLimit = response.status === 429 || (
-        response.status === 403 && (retryRaw !== null || (remaining !== undefined && remaining > 0))
+        response.status === 403 && (
+          retryRaw !== null || /secondary rate limit|abuse detection|temporarily blocked/i.test(errorBody)
+        )
       );
       const current = this.state[key] ?? {
         accountId: Number(key) || 0, resources: {}, lastWriteAt: 0, updatedAt: Date.now()
