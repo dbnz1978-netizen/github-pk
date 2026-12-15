@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { ConnectionDraft, DesktopApi } from "@github-pk/shared";
+import type { AppSettings, ConnectionDraft, DesktopApi } from "@github-pk/shared";
 
 const api: DesktopApi = {
   getAppInfo: () => ipcRenderer.invoke("app:get-info"),
@@ -17,7 +17,10 @@ const api: DesktopApi = {
     const listener = () => callback();
     ipcRenderer.on("connections:changed", listener);
     return () => ipcRenderer.removeListener("connections:changed", listener);
-  }
+  },
+  getSettings: () => ipcRenderer.invoke("settings:get"),
+  saveSettings: (settings: AppSettings) => ipcRenderer.invoke("settings:save", settings),
+  openSettingsWindow: () => ipcRenderer.invoke("settings:open-window")
 };
 
 contextBridge.exposeInMainWorld("githubPk", api);
