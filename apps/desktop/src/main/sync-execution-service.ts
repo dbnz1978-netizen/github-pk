@@ -109,10 +109,6 @@ export class SyncExecutionService {
 
       try {
         if (remoteItems.length > 0) {
-          const currentHead = await client.getBranchRef(connection.owner, connection.repository, connection.branch);
-          if (currentHead.sha !== remote.commitSha) {
-            throw new Error("Ветка GitHub изменилась перед пакетом. Требуется повторное построение плана.");
-          }
           const changes: GitHubTreeChange[] = [];
           for (const item of remoteItems) {
             if (item.type === "delete-remote") {
@@ -140,7 +136,8 @@ export class SyncExecutionService {
           const published = await client.publishBatch(
             connection.owner, connection.repository, connection.branch,
             remote.commitSha, remote.sha, changes,
-            `GitHub PK: synchronize ${remoteItems.length} file operation(s)`
+            `GitHub PK: synchronize ${remoteItems.length} file operation(s)`,
+            false
           );
           remote = { ...remote, sha: published.treeSha, commitSha: published.commitSha };
           uploaded += remoteItems.filter(item => item.type === "upload").length;
@@ -153,6 +150,16 @@ export class SyncExecutionService {
           queue = queue.filter(item => !completedRemoteIds.has(item.id));
           await this.queues.save(connectionId, queue);
           completed += completedRemoteIds.size;
+        }
+
+        const requiresFreshRemoteHead = localItems.some(item =>
+          item.type === "delete-local" || (item.type === "download" && item.localFingerprint !== undefined)
+        );
+        if (requiresFreshRemoteHead) {
+          const currentHead = await client.getBranchRef(connection.owner, connection.repository, connection.branch);
+          if (currentHead.sha !== remote.commitSha) {
+            throw new Error("Ветка GitHub изменилась перед локальным удалением или заменой. Операция остановлена; требуется повторная сверка.");
+          }
         }
 
         for (const item of localItems) {
