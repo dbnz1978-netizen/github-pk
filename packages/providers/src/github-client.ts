@@ -37,7 +37,22 @@ export interface GitHubTreeEntry {
 
 export interface GitHubTreeSnapshot {
   sha: string;
+  commitSha: string;
   entries: GitHubTreeEntry[];
+}
+
+export interface GitHubTreeChange {
+  path: string;
+  mode?: "100644" | "100755";
+  type?: "blob";
+  sha: string | null;
+}
+
+export interface GitHubBlob {
+  sha: string;
+  size: number;
+  encoding: string;
+  content: string;
 }
 
 interface CachedResponse {
@@ -65,10 +80,14 @@ function readRateLimit(headers: Headers): GitHubRateLimit {
 
 export class GitHubClient {
   private readonly cache = new Map<string, CachedResponse>();
+  private lastWriteAt = 0;
 
   constructor(
     private readonly token: string,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly writeIntervalMs = 1000,
+    private readonly sleepImpl: (milliseconds: number) => Promise<void> = milliseconds =>
+      new Promise(resolve => setTimeout(resolve, milliseconds))
   ) {
     if (!token.trim()) throw new Error("GitHub token is required.");
   }
@@ -83,6 +102,12 @@ export class GitHubClient {
     if ((init.method ?? "GET").toUpperCase() === "GET" && cached) {
       if (cached.etag) headers.set("If-None-Match", cached.etag);
       else if (cached.lastModified) headers.set("If-Modified-Since", cached.lastModified);
+    }
+
+    if ((init.method ?? "GET").toUpperCase() !== "GET") {
+      const wait = Math.max(0, this.writeIntervalMs - (Date.now() - this.lastWriteAt));
+      if (wait > 0) await this.sleepImpl(wait);
+      this.lastWriteAt = Date.now();
     }
 
     const response = await this.fetchImpl(url, { ...init, headers });
@@ -139,6 +164,91 @@ export class GitHubClient {
     });
   }
 
+  async getBlob(owner: string, repo: string, sha: string): Promise<GitHubBlob> {
+    return this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs/${encodeURIComponent(sha)}`
+    );
+  }
+
+  async createBlob(owner: string, repo: string, base64Content: string): Promise<{ sha: string }> {
+    return this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs`,
+      { method: "POST", body: JSON.stringify({ content: base64Content, encoding: "base64" }) }
+    );
+  }
+
+  async createTree(
+    owner: string,
+    repo: string,
+    baseTreeSha: string,
+    changes: readonly GitHubTreeChange[]
+  ): Promise<{ sha: string }> {
+    if (changes.length === 0) throw new Error("Нельзя публиковать пустое дерево Git.");
+    for (const change of changes) validateGitPath(change.path);
+    return this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          base_tree: baseTreeSha,
+          tree: changes.map(change => ({
+            path: change.path,
+            mode: change.mode ?? "100644",
+            type: change.type ?? "blob",
+            sha: change.sha
+          }))
+        })
+      }
+    );
+  }
+
+  async createCommit(
+    owner: string,
+    repo: string,
+    message: string,
+    treeSha: string,
+    parentCommitSha: string
+  ): Promise<{ sha: string }> {
+    return this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/commits`,
+      {
+        method: "POST",
+        body: JSON.stringify({ message, tree: treeSha, parents: [parentCommitSha] })
+      }
+    );
+  }
+
+  async updateBranchRef(owner: string, repo: string, branch: string, commitSha: string): Promise<void> {
+    await this.request(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs/heads/${encodeURIComponent(branch)}`,
+      { method: "PATCH", body: JSON.stringify({ sha: commitSha, force: false }) }
+    );
+  }
+
+  async publishBatch(
+    owner: string,
+    repo: string,
+    branch: string,
+    expectedHeadSha: string,
+    baseTreeSha: string,
+    changes: readonly GitHubTreeChange[],
+    message: string
+  ): Promise<string> {
+    if (changes.length === 0) throw new Error("Пакет не содержит изменений.");
+    const before = await this.getBranchRef(owner, repo, branch);
+    if (before.sha !== expectedHeadSha) {
+      throw new Error("Ветка GitHub изменилась после построения снимка. Требуется повторная сверка.");
+    }
+    const tree = await this.createTree(owner, repo, baseTreeSha, changes);
+    const commit = await this.createCommit(owner, repo, message, tree.sha, expectedHeadSha);
+    const latest = await this.getBranchRef(owner, repo, branch);
+    if (latest.sha !== expectedHeadSha) {
+      throw new Error("Ветка GitHub изменилась во время подготовки коммита. Публикация отменена.");
+    }
+    await this.updateBranchRef(owner, repo, branch, commit.sha);
+    return commit.sha;
+  }
+
   async getBranchRef(owner: string, repo: string, branch: string): Promise<{ sha: string }> {
     const result = await this.request<{ object: { sha: string } }>(
       `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeURIComponent(branch)}`
@@ -193,6 +303,13 @@ export class GitHubClient {
       ? await this.collectTreeRecursively(owner, repo, tree.sha)
       : tree.tree.filter(entry => entry.type !== "tree");
 
-    return { sha: tree.sha, entries };
+    return { sha: tree.sha, commitSha: ref.object.sha, entries };
+  }
+}
+
+function validateGitPath(value: string): void {
+  if (!value || value.startsWith("/") || value.includes("\\\\")
+    || /^[a-z]:/i.test(value) || value.split("/").some(part => !part || part === "." || part === "..")) {
+    throw new Error("Git tree содержит небезопасный относительный путь.");
   }
 }

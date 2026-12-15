@@ -68,6 +68,45 @@ describe("GitHub client", () => {
     expect(fetchMock.mock.calls[2]?.[0]).toBe("https://api.github.com/orgs/acme/repos");
   });
 
+  it("publishes one batch as a non-forced Git commit and checks branch head twice", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ object: { sha: "head-sha" } }))
+      .mockResolvedValueOnce(response({ sha: "tree-new" }))
+      .mockResolvedValueOnce(response({ sha: "commit-new" }))
+      .mockResolvedValueOnce(response({ object: { sha: "head-sha" } }))
+      .mockResolvedValueOnce(response({ ref: "refs/heads/main" }));
+    const client = new GitHubClient("test-token", fetchMock, 0);
+    await expect(client.publishBatch("owner", "repo", "main", "head-sha", "tree-old", [
+      { path: "docs/readme.md", sha: "blob-new" },
+      { path: "obsolete.txt", sha: null }
+    ], "GitHub PK: synchronize files")).resolves.toBe("commit-new");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).tree).toEqual([
+      { path: "docs/readme.md", mode: "100644", type: "blob", sha: "blob-new" },
+      { path: "obsolete.txt", mode: "100644", type: "blob", sha: null }
+    ]);
+    expect(fetchMock.mock.calls[4]?.[1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[4]?.[1]?.body))).toEqual({ sha: "commit-new", force: false });
+  });
+
+  it("refuses to publish if the branch changed since the snapshot", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(response({ object: { sha: "new-head" } }));
+    const client = new GitHubClient("test-token", fetchMock, 0);
+    await expect(client.publishBatch("owner", "repo", "main", "old-head", "tree-old", [
+      { path: "file.txt", sha: "blob" }
+    ], "sync")).rejects.toThrow("изменилась");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects unsafe Git tree paths before making a network request", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    const client = new GitHubClient("test-token", fetchMock, 0);
+    await expect(client.createTree("owner", "repo", "base", [{ path: "../escape", sha: null }]))
+      .rejects.toThrow("небезопасный");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("falls back to a complete non-recursive tree walk when the recursive tree is truncated", async () => {
     const fetchMock = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(response({ object: { sha: "ref-sha" } }))
