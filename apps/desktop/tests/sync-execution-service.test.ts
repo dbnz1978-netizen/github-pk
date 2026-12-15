@@ -122,7 +122,7 @@ describe("sync execution service", () => {
     expect(stateSave).toHaveBeenCalledOnce();
   });
 
-  it("stops before publishing when GitHub branch changed and preserves the operation for retry", async () => {
+  it("preserves the queue when GitHub rejects a stale non-fast-forward publication", async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "github-pk-execute-"));
     await writeFile(path.join(root, "new.txt"), "new local file");
     const fileInfo = await stat(path.join(root, "new.txt"));
@@ -135,9 +135,9 @@ describe("sync execution service", () => {
     let latest: readonly SyncQueueItem[] = queue;
     const client = {
       getDefaultBranchTree: vi.fn(async () => ({ sha: "tree-before", commitSha: "head-before", entries: [] })),
-      getBranchRef: vi.fn(async () => ({ sha: "different-head" })),
-      createBlobFromStream: vi.fn(),
-      publishBatch: vi.fn()
+      getBranchRef: vi.fn(),
+      createBlobFromStream: vi.fn(async () => ({ sha: "blob-created" })),
+      publishBatch: vi.fn(async () => { throw new Error("Update is not a fast forward"); })
     } as unknown as GitHubClient;
     const service = new SyncExecutionService(
       { load: async () => [connection(root)] } as unknown as ConnectionStore,
@@ -151,10 +151,85 @@ describe("sync execution service", () => {
       () => client
     );
 
-    await expect(service.execute("connection-1")).rejects.toThrow("Ветка GitHub изменилась");
-    expect(client.createBlobFromStream).not.toHaveBeenCalled();
-    expect(client.publishBatch).not.toHaveBeenCalled();
+    await expect(service.execute("connection-1")).rejects.toThrow("not a fast forward");
+    expect(client.getBranchRef).not.toHaveBeenCalled();
+    expect(client.publishBatch).toHaveBeenCalledOnce();
     expect(latest).toHaveLength(1);
+    expect(latest[0]).toMatchObject({ state: "pending", attempts: 1 });
+  });
+
+  it("stops a local deletion when the remote branch moved after the snapshot", async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "github-pk-delete-stale-"));
+    await writeFile(path.join(root, "removed.txt"), "keep this file");
+    const info = await stat(path.join(root, "removed.txt"));
+    const hash = createHash("sha256").update("keep this file").digest("hex");
+    const queue: SyncQueueItem[] = [{
+      id: "delete-local:removed.txt", type: "delete-local", path: "removed.txt", size: 0,
+      localFingerprint: { size: 14, modifiedAt: info.mtimeMs, contentHash: hash },
+      state: "pending", queuedAt: 1, attempts: 0
+    }];
+    let latest: readonly SyncQueueItem[] = queue;
+    const client = {
+      getDefaultBranchTree: vi.fn(async () => ({ sha: "tree-old", commitSha: "head-old", entries: [] })),
+      getBranchRef: vi.fn(async () => ({ sha: "head-new" }))
+    } as unknown as GitHubClient;
+    const service = new SyncExecutionService(
+      { load: async () => [connection(root)] } as unknown as ConnectionStore,
+      { read: async () => "token" } as unknown as PortableTokenStore,
+      { load: async () => DEFAULT_APP_SETTINGS } as unknown as SettingsStore,
+      { save: vi.fn() } as unknown as MirrorStateStore,
+      {
+        load: async () => [...latest],
+        save: async (_id: string, value: readonly SyncQueueItem[]) => { latest = [...value]; }
+      } as unknown as SyncQueueStore,
+      () => client
+    );
+
+    await expect(service.execute("connection-1")).rejects.toThrow("перед локальным удалением или заменой");
+    expect(await readFile(path.join(root, "removed.txt"), "utf8")).toBe("keep this file");
+    expect(latest[0]).toMatchObject({ state: "pending", attempts: 1 });
+  });
+
+  it("stops a local overwrite when the remote branch moved after the snapshot", async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), "github-pk-overwrite-stale-"));
+    await writeFile(path.join(root, "same.txt"), "local version");
+    const info = await stat(path.join(root, "same.txt"));
+    const localHash = createHash("sha256").update("local version").digest("hex");
+    const remoteContent = "remote version";
+    const remoteSize = Buffer.byteLength(remoteContent);
+    const remoteSha = createHash("sha1")
+      .update(Buffer.from(`blob ${remoteSize}\\0`, "utf8"))
+      .update(remoteContent).digest("hex");
+    const queue: SyncQueueItem[] = [{
+      id: "download:same.txt", type: "download", path: "same.txt", size: remoteSize,
+      localFingerprint: { size: 13, modifiedAt: info.mtimeMs, contentHash: localHash },
+      remoteFingerprint: { size: remoteSize, gitObjectSha: remoteSha },
+      state: "pending", queuedAt: 1, attempts: 0
+    }];
+    let latest: readonly SyncQueueItem[] = queue;
+    const client = {
+      getDefaultBranchTree: vi.fn(async () => ({
+        sha: "tree-old", commitSha: "head-old",
+        entries: [{ path: "same.txt", mode: "100644", type: "blob", sha: remoteSha, size: remoteSize }]
+      })),
+      getBranchRef: vi.fn(async () => ({ sha: "head-new" })),
+      getRawBlobStream: vi.fn()
+    } as unknown as GitHubClient;
+    const service = new SyncExecutionService(
+      { load: async () => [connection(root)] } as unknown as ConnectionStore,
+      { read: async () => "token" } as unknown as PortableTokenStore,
+      { load: async () => DEFAULT_APP_SETTINGS } as unknown as SettingsStore,
+      { save: vi.fn() } as unknown as MirrorStateStore,
+      {
+        load: async () => [...latest],
+        save: async (_id: string, value: readonly SyncQueueItem[]) => { latest = [...value]; }
+      } as unknown as SyncQueueStore,
+      () => client
+    );
+
+    await expect(service.execute("connection-1")).rejects.toThrow("перед локальным удалением или заменой");
+    expect(await readFile(path.join(root, "same.txt"), "utf8")).toBe("local version");
+    expect(client.getRawBlobStream).not.toHaveBeenCalled();
     expect(latest[0]).toMatchObject({ state: "pending", attempts: 1 });
   });
 });
