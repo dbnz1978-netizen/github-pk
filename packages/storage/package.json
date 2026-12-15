@@ -10,6 +10,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "dependencies": {
-    "@github-pk/shared": "0.1.0"
+    "@github-pk/shared": "0.1.0",
+    "@github-pk/core": "0.1.0"
   }
 }
