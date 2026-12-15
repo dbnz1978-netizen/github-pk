@@ -30,6 +30,7 @@ export class SettingsStore {
 
 export function validateSettings(value: AppSettings): AppSettings {
   if (!value || typeof value !== "object") throw new Error("Настройки имеют неверный формат.");
+  if (value.schemaVersion !== SETTINGS_SCHEMA_VERSION) throw new Error("Версия схемы настроек не поддерживается.");
   if (!ALLOWED_INTERVALS.has(value.githubPollIntervalSeconds)) {
     throw new Error("Интервал проверки GitHub должен быть 5, 10, 15 или 30 секунд.");
   }
