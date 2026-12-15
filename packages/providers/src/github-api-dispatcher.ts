@@ -28,6 +28,7 @@ export class GitHubApiDispatcher {
   private state: ApiRateLimitState = {};
   private ready: Promise<void> = Promise.resolve();
   private save?: (state: ApiRateLimitState) => Promise<void>;
+  private persistTail: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly writeIntervalMs = 1000,
@@ -205,12 +206,14 @@ export class GitHubApiDispatcher {
   }
 
   private async persist(): Promise<void> {
-    if (this.save) {
-      const durable = Object.fromEntries(Object.entries(this.state).filter(([, value]) =>
-        value.accountId > 0
-      ));
-      await this.save(structuredClone(durable));
-    }
+    if (!this.save) return;
+    const durable = Object.fromEntries(Object.entries(this.state).filter(([, value]) =>
+      value.accountId > 0
+    ));
+    const snapshot = structuredClone(durable);
+    const write = this.persistTail.catch(() => undefined).then(() => this.save!(snapshot));
+    this.persistTail = write;
+    await write;
   }
 }
 
