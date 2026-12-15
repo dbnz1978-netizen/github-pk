@@ -55,6 +55,33 @@ describe("GitHub API dispatcher", () => {
     expect(load).toHaveBeenCalledOnce();
   });
 
+  it("restores the hashed PAT-to-account association after restart", async () => {
+    let persisted: Record<string, {
+      accountId: number;
+      resources: Record<string, { remaining?: number; resetAt?: number }>;
+      lastWriteAt: number;
+      updatedAt: number;
+    }> = {};
+    const first = new GitHubApiDispatcher(0, async () => undefined);
+    first.setPersistence(async () => ({}), async state => { persisted = state; });
+    await first.associate("hashed-pat-fingerprint", 7004);
+    expect(persisted["token:hashed-pat-fingerprint"]?.accountId).toBe(7004);
+
+    persisted["7004"] = {
+      accountId: 7004,
+      resources: { core: { remaining: 0, resetAt: Math.floor(Date.now() / 1000) + 3600 } },
+      lastWriteAt: 0,
+      updatedAt: Date.now()
+    };
+    const restarted = new GitHubApiDispatcher(0, async () => undefined);
+    restarted.setPersistence(async () => persisted, async state => { persisted = state; });
+    const operation = vi.fn().mockResolvedValue(new Response("{}"));
+    await expect(restarted.execute(
+      "hashed-pat-fingerprint", "GET", "https://api.github.com/repos/a/b", operation
+    )).rejects.toBeInstanceOf(GitHubApiBudgetBlockedError);
+    expect(operation).not.toHaveBeenCalled();
+  });
+
   it("persists rate-limit response headers by authenticated account, not PAT", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const dispatcher = new GitHubApiDispatcher(0, async () => undefined);
