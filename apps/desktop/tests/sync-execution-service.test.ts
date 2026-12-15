@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,9 +25,12 @@ describe("sync execution service", () => {
   it("executes an upload batch, persists queue completion and stores a fresh baseline", async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "github-pk-execute-"));
     await writeFile(path.join(root, "new.txt"), "new local file");
+    const fileInfo = await stat(path.join(root, "new.txt"));
+    const contentHash = createHash("sha256").update("new local file").digest("hex");
     const queue: SyncQueueItem[] = [{
       id: "upload:new.txt", type: "upload", path: "new.txt",
-      size: 14, state: "pending", queuedAt: 1, attempts: 0
+      size: 14, localFingerprint: { size: 14, modifiedAt: fileInfo.mtimeMs, contentHash },
+      state: "pending", queuedAt: 1, attempts: 0
     }];
     const saves: SyncQueueItem[][] = [];
     const stateSave = vi.fn(async () => undefined);
@@ -71,9 +75,12 @@ describe("sync execution service", () => {
   it("stops before publishing when GitHub branch changed and preserves the operation for retry", async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "github-pk-execute-"));
     await writeFile(path.join(root, "new.txt"), "new local file");
+    const fileInfo = await stat(path.join(root, "new.txt"));
+    const contentHash = createHash("sha256").update("new local file").digest("hex");
     const queue: SyncQueueItem[] = [{
       id: "upload:new.txt", type: "upload", path: "new.txt",
-      size: 14, state: "pending", queuedAt: 1, attempts: 0
+      size: 14, localFingerprint: { size: 14, modifiedAt: fileInfo.mtimeMs, contentHash },
+      state: "pending", queuedAt: 1, attempts: 0
     }];
     let latest: readonly SyncQueueItem[] = queue;
     const client = {
