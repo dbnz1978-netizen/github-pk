@@ -43,7 +43,7 @@ jobs:
           "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "SHA_NAME=$zipName.sha256" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             ${{ env.ZIP_NAME }}
